@@ -3,7 +3,8 @@
 // 화면 출력(render)과 디코딩(decode)을 주입받아 SDK 없이도 테스트할 수 있다.
 
 import { GLASSES_HELP } from '../glasses/help'
-import { MODE_LABEL, type Mode, type NuanceResult } from '../services/nuanceEngine'
+import { MODE_LABEL, type ContextTurn, type Mode, type NuanceResult } from '../services/nuanceEngine'
+import { DEFAULT_CALIB, SPEAKER_LABEL, classifyByLevel, decideSpeaker, matchReply, type LevelCalib, type Speaker, type SpeakerDecision, type SpeechMeta } from './speaker'
 
 export interface HudView {
   /** 신호 줄: signal · 현재 모드 + 가장 큰 감정 (대화 줄 바로 아래) */
@@ -101,26 +102,50 @@ export interface HudState {
   utterance: string
   /** 말하는 도중의 글자(아직 확정 전). 없으면 빈 문자열 */
   live: string
-  /** 지금까지 들은 말(오래된 것부터). 탭 데모는 서로 무관한 문장이라 여기에 쌓지 않는다 */
-  history: string[]
+  /** 지금까지 들은 말과 화자(오래된 것부터). 탭 데모는 서로 무관한 문장이라 여기에 쌓지 않는다 */
+  history: ContextTurn[]
   /** 현재 발화보다 앞선 대화. 디코딩할 때 문맥으로 넘긴다 */
-  context: string[]
+  context: ContextTurn[]
   result: NuanceResult | null
   notice: string | null
   demoIndex: number
+  /** 착용자가 소리 내어 고른 추천 줄(0부터). 없으면 -1 */
+  selected?: number
+  /** 마지막으로 들은 말의 화자. 상대가 아니면 대화 줄 앞에 '나:'·'?:'를 붙인다 */
+  heardWho?: Speaker | null
+  /** 마지막으로 들은 말(화자 무관). utterance는 마지막 '상대' 말이라 모드 전환 때 다시 해석하는 대상이다 */
+  heardText?: string
+  /** 화자가 애매해 추천을 바꾸지 않았을 때 알림 */
+  speakerNote?: string | null
+}
+
+export interface DecodeExtra {
+  /** 음량으로 본 잠정 화자 */
+  hint: Speaker | null
+  gapMs: number | null
+  /** 직전에 안경에 보여 준 추천 답(착용자가 읽을 수 있는 문장). LLM 화자 판단에 쓴다 */
+  shownReplies?: string[]
 }
 
 export interface ControllerDeps {
   render: (view: HudView, state: HudState) => void
   /** context = 현재 발화보다 앞선 대화(오래된 것부터). LLM이 연결됐을 때만 분석에 쓰인다 */
-  decode: (transcript: string, mode: Mode, context: string[]) => Promise<NuanceResult>
+  decode: (transcript: string, mode: Mode, context: ContextTurn[], extra?: DecodeExtra) => Promise<NuanceResult>
+  /** 화자를 정할 때마다(진단 줄 숫자용) */
+  onSpeaker?: (decision: SpeakerDecision, text: string) => void
+  /** 음량 문턱(실기기 보정값, 폰 화면에서 바꿀 수 있어 매번 읽는다). 없으면 기본값 */
+  calib?: () => LevelCalib
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (id: unknown) => void
 }
 
+export const UNSURE_NOTE = '누가 말했는지 애매해요'
+
 export function buildView(state: HudState): HudView {
   const { mode, result, notice } = state
-  const heard = fitHeard(state.live || state.utterance)
+  const who = state.heardWho && state.heardWho !== 'other' ? `${SPEAKER_LABEL[state.heardWho]}: ` : ''
+  const heard = fitHeard(state.live || (state.heardText ? who + state.heardText : state.utterance))
+  const selected = state.selected ?? -1
   if (notice) {
     return {
       top: notice,
@@ -132,7 +157,7 @@ export function buildView(state: HudState): HudView {
   }
   if (!result) {
     return {
-      top: `Nunchi HUD · [${MODE_LABEL[mode]}]`,
+      top: state.speakerNote ? joinSignalLine(state.speakerNote, `[${MODE_LABEL[mode]}]`) : `Nunchi HUD · [${MODE_LABEL[mode]}]`,
       mid: '상대 말을 기다리는 중',
       bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mode}\n${GLASSES_HELP.reset}`,
       best: -1,
@@ -142,12 +167,13 @@ export function buildView(state: HudState): HudView {
   return {
     // 숨은 뜻을 못 찾았을 때는 감정 비율이 의미 없다("신호 불명확 · 확신 100%"처럼 모순돼 보임). 모드만 보인다.
     top: joinSignalLine(
-      result.signal,
-      result.ruleId === 'unclear' ? `[${MODE_LABEL[mode]}]` : `[${MODE_LABEL[mode]}] ${result.emotion} ${result.percent}%`,
+      state.speakerNote ?? result.signal,
+      result.ruleId === 'unclear' || state.speakerNote ? `[${MODE_LABEL[mode]}]` : `[${MODE_LABEL[mode]}] ${result.emotion} ${result.percent}%`,
     ),
     mid: result.intent,
-    bottom: result.replies.map((g, i) => replyLine(i + 1, g, result.likability[i] ?? 0)).join('\n'),
-    best: bestReplyIndex(result.likability),
+    // 착용자가 고른 줄은 앞에 '>'를 붙이고 가장 밝게 한다
+    bottom: result.replies.map((g, i) => (i === selected ? '>' : '') + replyLine(i + 1, g, result.likability[i] ?? 0)).join('\n'),
+    best: selected >= 0 ? selected : bestReplyIndex(result.likability),
     heard,
   }
 }
@@ -156,7 +182,14 @@ export function createController(deps: ControllerDeps) {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = deps.clearTimer ?? (id => clearTimeout(id as ReturnType<typeof setTimeout>))
 
-  const state: HudState = { mode: 'WORK', utterance: '', live: '', history: [], context: [], result: null, notice: null, demoIndex: -1 }
+  const state: HudState = { mode: 'WORK', utterance: '', live: '', history: [], context: [], result: null, notice: null, demoIndex: -1, selected: -1, heardWho: null, heardText: '', speakerNote: null }
+  /** 새 해석·새 대화·데모 때 화자 표시를 지운다 */
+  function clearSpeaker() {
+    state.selected = -1
+    state.heardWho = null
+    state.heardText = ''
+    state.speakerNote = null
+  }
   let seq = 0
   let noticeTimer: unknown = null
 
@@ -203,6 +236,7 @@ export function createController(deps: ControllerDeps) {
       state.mode = demo.mode
       state.utterance = demo.text
       state.live = ''
+      clearSpeaker()
       // 데모 발화는 이어지는 대화가 아니므로 문맥을 비운다.
       state.history = []
       state.context = []
@@ -217,6 +251,7 @@ export function createController(deps: ControllerDeps) {
       state.utterance = ''
       state.live = ''
       state.result = null
+      clearSpeaker()
       paint()
     },
     /** 회사 ↔ 연애 전환, 2초간 모드 알림 후 현재 발화를 다시 디코딩한다. */
@@ -252,17 +287,50 @@ export function createController(deps: ControllerDeps) {
       state.live = text.trim()
       paint()
     },
-    /** 상대 말을 직접 입력(또는 음성 인식 결과)해서 디코딩한다. */
-    async submit(text: string) {
+    /**
+     * 들은 말(음성 인식 결과 또는 직접 입력). 화자를 정해 상대 말이면 해석하고,
+     * 내 말이면 기록만(추천 답을 읽었으면 그 줄을 '선택함'), 애매하면 추천을 바꾸지 않는다.
+     * meta = 덩어리 음량·쉼(안경·폰 SDK 마이크만). 직접 입력·웹 음성은 없음 → 추천 일치가 아니면 상대 말.
+     */
+    async submit(text: string, meta?: SpeechMeta) {
       const trimmed = text.trim()
       if (!trimmed) return
       clearNotice()
-      state.context = state.history.slice(-HISTORY_LIMIT)
-      state.history = [...state.history, trimmed].slice(-(HISTORY_LIMIT + 1))
-      state.utterance = trimmed
       state.live = ''
-      await decodeCurrent()
+      const replyMatch = state.result ? matchReply(trimmed, state.result.replies) : null
+      const level = classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
+      const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
+      const context = state.history.slice(-HISTORY_LIMIT)
+      state.history = [...state.history, turn].slice(-(HISTORY_LIMIT + 1))
+      if (replyMatch) return settle(decideSpeaker({ replyMatch, level }), trimmed, turn, null, ++seq)
+      const mine = ++seq
+      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies: state.result?.replies ?? [] })
+      if (mine !== seq) return
+      const llm = result.source === 'llm' ? (result.speaker ?? null) : null
+      settle(decideSpeaker({ replyMatch: null, level, llm }), trimmed, turn, result, mine)
     },
+  }
+
+  function settle(decision: SpeakerDecision, text: string, turn: ContextTurn, result: NuanceResult | null, mine: number) {
+    if (mine !== seq) return
+    turn.who = decision.speaker
+    deps.onSpeaker?.(decision, text)
+    state.heardWho = decision.speaker
+    state.heardText = text
+    if (decision.speaker === 'other' && result) {
+      state.context = state.history.slice(0, -1).slice(-HISTORY_LIMIT)
+      state.utterance = text
+      state.result = result
+      state.selected = -1
+      state.speakerNote = null
+    } else if (decision.speaker === 'me') {
+      // 내 말은 기록만. 추천 답을 읽었으면 그 줄을 표시한다
+      if (decision.replyIndex !== undefined) state.selected = decision.replyIndex
+      state.speakerNote = null
+    } else {
+      state.speakerNote = UNSURE_NOTE
+    }
+    paint()
   }
 }
 

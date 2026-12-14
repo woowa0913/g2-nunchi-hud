@@ -308,7 +308,7 @@ describe('대화 문맥 (LLM 연결 시에만)', () => {
     const controller = createController({
       render: () => {},
       decode: async (t, m, context) => {
-        seen.push([...context])
+        seen.push(context.map(c => c.text))
         return decodeByRule(t, m)
       },
     })
