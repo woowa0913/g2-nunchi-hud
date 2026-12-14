@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import {
   ROOT, api, entries, inputUntil, input, lastId, levelPcm, logLines, makePcm, pickMic, playPcm, phone, pngSize, render, sayAloud,
   shot as shotTo, sleep, startApp, waitLog,
@@ -46,68 +47,165 @@ async function waitModelServed() {
   throw new Error('모델 파일을 되돌렸는데 개발 서버가 20초 안에 다시 내주지 않음')
 }
 
-/** 안경 마이크를 켜고 열릴 때까지 기다린다 */
-async function micOn(label: 'G2 안경 마이크' | '폰 마이크') {
+// 대화 화면에 들어가면 마이크가 자동으로 켜진다(로컬 모드 기본 = 맥 마이크). 스크립트가 지금 상태를 따라간다.
+let micListening = false
+let micNow: 'mac' | 'glasses' | 'phone' = 'mac'
+const LABEL = { glasses: 'G2 안경 마이크', phone: '폰 마이크' } as const
+
+/** 출처를 바꾸고(듣는 중이면 앱이 새 출처로 다시 연다) 꺼져 있으면 길게 눌러 켠 뒤, SDK 마이크가 열릴 때까지 기다린다 */
+async function micOn(value: 'glasses' | 'phone') {
+  if (micListening && micNow === value) return
   const at = lastId()
-  await inputUntil('long_press', /^NUNCHI_INPUT mic/)
-  await waitLog(new RegExp(`\\[mic\\] audioControl\\(true, ${label}\\) → true`), at)
+  await pickMic(value)
+  micNow = value
+  if (!micListening) {
+    await inputUntil('long_press', /^NUNCHI_INPUT mic/)
+    micListening = true
+  }
+  await waitLog(new RegExp(`\\[mic\\] audioControl\\(true, ${LABEL[value]}\\) → true`), at)
 }
+
+async function micToggle() {
+  await inputUntil('long_press', /^NUNCHI_INPUT mic/)
+  micListening = !micListening
+}
+
+/** 모드 선택 화면이면 탭으로 회사 대화에 들어간다(마이크 자동 켜짐 = 로컬 기본 맥 마이크) */
+async function ensureChat() {
+  const last = entries.filter(e => /^NUNCHI_SCREEN /.test(e.message)).at(-1)
+  if (last && /^NUNCHI_SCREEN chat/.test(last.message)) return
+  const at = lastId()
+  await inputUntil('click', /^NUNCHI_INPUT next/)
+  await waitLog(/^NUNCHI_SCREEN chat/, at)
+  micListening = true
+  micNow = 'mac'
+  await sleep(1000)
+}
+
+/** 폰 화면의 화자 구분 음량 문턱을 바꾼다. 값은 폰 WebView에 남으므로(앞 실행 값이 남음) 시작할 때 기본값으로 되돌린다.
+ *  폰 명령이 가끔 페이지에 닿지 않아 로그로 확인하며 세 번까지 다시 넣는다 */
+let calibOpen = false
+async function setCalib(me: number, other: number) {
+  const want = new RegExp(`^NUNCHI_CALIB \\{"meAtLeast":${me},"otherAtMost":${other}\\}`)
+  for (let i = 0; ; i++) {
+    const at = lastId()
+    if (!calibOpen) {
+      await phone({ type: 'click', selector: '.calib summary' })
+      calibOpen = true
+    }
+    // 상대 문턱을 먼저 낮춰야 중간값이 '상대 ≤ 나' 검사에 걸리지 않는다(올릴 때는 나 먼저)
+    const order: Array<[string, number]> = other < -40 ? [['#calib-other', other], ['#calib-me', me]] : [['#calib-me', me], ['#calib-other', other]]
+    const got: unknown[] = []
+    for (const [sel, v] of order) {
+      // 명령을 몰아 보내면 폰 페이지의 받기(poll)가 가끔 멈춰서 간격을 둔다
+      got.push(await phone({ type: 'click', selector: sel }))
+      await sleep(400)
+      got.push(await phone({ type: 'text', text: String(v) }))
+      await sleep(400)
+    }
+    if (await waitLog(want, at, 4000).then(() => true, () => false)) return
+    // 폰 페이지가 다시 읽히는 중이면(listeners 0) 붙을 때까지 기다리고, 접힌 설정을 다시 연다
+    if (got.some(r => (r as { listeners?: number }).listeners === 0)) {
+      calibOpen = false
+      for (let t = 0; t < 30; t++) {
+        const r = await phone({ type: 'key', key: 'Escape' }) as { listeners?: number }
+        if (r.listeners) break
+        await sleep(1000)
+      }
+    }
+    if (i === 4) throw new Error(`문턱 입력이 앱에 닿지 않음: ${JSON.stringify(got)}`)
+  }
+}
+
+const menuLine = (e: { message: string }) => JSON.parse(e.message.replace(/^NUNCHI_MENU /, '')) as { bottom: string }
 
 async function main() {
   mkdirSync(OUT, { recursive: true })
   const s1 = makePcm(OUT, 'pcm-s1', '아, 네. 한번 생각해 볼게요.')
   const s2 = makePcm(OUT, 'pcm-s2', '시간이 벌써 이렇게 됐네요.')
+  // 상대 말은 조금 작게 넣는다(앱 약 -54dBFS): 앞 실행이 폰에 남긴 문턱(기본 -32/-40, 6단계 -44/-50) 어느 쪽에서도 '상대'로 읽히게
+  const s1q = levelPcm(s1, 'pcm-s1-quiet', 'volume=-8dB')
+  const s2q = levelPcm(s2, 'pcm-s2-quiet', 'volume=-8dB')
   await startApp(REF)
 
-  await step('1. 시작 화면(오류 없음, 576×288)', async () => {
+  await step('1. 시작 화면 = 모드 선택(오류 없음, 576×288)', async () => {
     await sleep(1000)
-    await shot('1-start')
-    const { w, h } = pngSize(join(OUT, '1-start-glasses.png'))
+    await shot('1-start-menu')
+    const { w, h } = pngSize(join(OUT, '1-start-menu-glasses.png'))
     const errors = entries.filter(e => e.level === 'error' && !/Fetch is aborted \/llm/.test(e.message))
     if (w !== 576 || h !== 288) throw new Error(`안경 화면 ${w}×${h}`)
     if (errors.length) throw new Error(`콘솔 오류: ${errors[0].message}`)
-    return `안경 ${w}×${h}, 콘솔 오류 0`
+    const menu = entries.filter(e => e.message.startsWith('NUNCHI_MENU ')).at(-1)
+    if (!menu || !menuLine(menu).bottom.includes('> 1. 회사')) throw new Error('모드 선택 화면이 아님')
+    return `안경 ${w}×${h}, 콘솔 오류 0, 모드 선택(회사 고름)`
   })
 
-  await step('2a. 탭 = 예시 문장 해석', async () => {
-    const at = lastId()
+  await step('2a. 모드 선택에서 탭 = 회사 대화 시작(마이크 자동 켜짐) → 탭 = 예시 문장', async () => {
+    let at = lastId()
     await inputUntil('click', /^NUNCHI_INPUT next/)
-    const r = render(await waitLog(NEW_UTTERANCE(''), at))
-    await shot('2a-tap')
+    await waitLog(/^NUNCHI_SCREEN chat work/, at)
+    micListening = true
+    micNow = 'mac'
+    await sleep(1500)
+    at = lastId()
+    await inputUntil('click', /^NUNCHI_INPUT next/)
+    const r = render(await waitLog(NEW_UTTERANCE(''), at, 40000)) // 중계 첫 호출은 콜드 스타트로 느릴 수 있다
+    await shot('2a-chat-tap')
     if (!r.top || r.top.includes('신호 불명확')) throw new Error(`해석 없음: ${r.top}`)
     return `${r.utterance} → ${r.top} (${r.source}/${r.ruleId})`
   })
 
-  await step('2b. 위로 = 회사↔연애', async () => {
-    let at = lastId()
-    const retry1 = await inputUntil('up', /^NUNCHI_INPUT mode/)
-    const love = render(await waitLog(/^NUNCHI_RENDER .*"mode":"LOVE"/, at))
-    await sleep(500)
-    await shot('2b-up-love')
-    at = lastId()
-    const retry2 = await inputUntil('up', /^NUNCHI_INPUT mode/)
-    await waitLog(/^NUNCHI_RENDER .*"mode":"WORK"/, at)
-    return `${love.top} → 다시 회사${retry1 + retry2 ? ` (시뮬레이터가 입력 ${retry1 + retry2}번 놓쳐 다시 보냄)` : ''}`
+  await step('2b. 대화 중 위/아래 밀기는 모드를 바꾸지 않음', async () => {
+    const at = lastId()
+    await inputUntil('up', /^NUNCHI_INPUT mode/)
+    await inputUntil('down', /^NUNCHI_INPUT reset/)
+    await sleep(1500)
+    const changed = entries.filter(e => e.id > at && (/^NUNCHI_RENDER .*"mode":"LOVE"/.test(e.message) || /^NUNCHI_SCREEN/.test(e.message)))
+    if (changed.length) throw new Error(`밀기로 화면·모드가 바뀜: ${changed[0].message.slice(0, 80)}`)
+    await shot('2b-chat-swipe-ignored')
+    return '위·아래 밀기 뒤에도 회사 대화 그대로'
   })
 
-  await step('2c. 아래로 = 새 대화', async () => {
-    const at = lastId()
+  await step('2c. 두 번 탭 = 모드 선택으로 → 아래로 연애 → 탭 → 다시 회사로', async () => {
+    let at = lastId()
+    await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
+    await waitLog(/^NUNCHI_SCREEN menu/, at)
+    micListening = false
+    if (entries.some(e => e.id > at && /^NUNCHI_EXIT_CONFIRM/.test(e.message))) throw new Error('대화 화면 두 번 탭이 종료 확인을 띄움')
+    at = lastId()
     await inputUntil('down', /^NUNCHI_INPUT reset/)
-    const r = render(await waitLog(/^NUNCHI_RENDER .*"utterance":""/, at))
-    await shot('2c-down-reset')
-    return r.top
+    const menu = menuLine(await waitLog(/^NUNCHI_MENU .*> 2\. 연애/, at))
+    await sleep(800)
+    await shot('2c-menu-love')
+    at = lastId()
+    await inputUntil('click', /^NUNCHI_INPUT next/)
+    await waitLog(/^NUNCHI_SCREEN chat love/, at)
+    const love = render(await waitLog(/^NUNCHI_RENDER .*"mode":"LOVE"/, at))
+    // 다시 회사로(뒤 단계는 회사 모드 문장)
+    await sleep(1500)
+    at = lastId()
+    await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
+    await waitLog(/^NUNCHI_SCREEN menu/, at)
+    await inputUntil('up', /^NUNCHI_INPUT mode/)
+    await waitLog(/^NUNCHI_MENU .*> 1\. 회사/, at)
+    await inputUntil('click', /^NUNCHI_INPUT next/)
+    await waitLog(/^NUNCHI_SCREEN chat work/, at)
+    micListening = true
+    micNow = 'mac'
+    return `메뉴(${menu.bottom.split('\n').find(l => l.startsWith('>'))}) → ${love.top} → 회사`
   })
 
   if (MODEL_FAIL) {
     await step('3b-0. 모델 없음 → 한국어 오류·진단 줄', async () => {
       const bin = join(CACHE_VOICE, 'ggml-base-q5_1.bin')
       if (!existsSync(bin)) throw new Error(`캐시에 모델 없음: ${bin}`)
-      await pickMic('glasses')
       renameSync(bin, bin + '.hidden')
       try {
         const at = lastId()
-        await inputUntil('long_press', /^NUNCHI_INPUT mic/)
+        await pickMic('glasses') // 듣는 중(맥 마이크)이라 앱이 안경 마이크로 다시 연다 → 모델 실패로 닫힘
+        micNow = 'glasses'
         const fail = await waitLog(/\[mic\] 모델 실패로 마이크 닫음/, at, 30000)
+        micListening = false
         await sleep(1500)
         await shot('3b-0-model-fail')
         return fail.message
@@ -119,11 +217,11 @@ async function main() {
   }
 
   await step('3b. 안경 마이크(SDK audioControl → PCM → Whisper) → 해석 (모델 실패 뒤면 재시도)', async () => {
-    await pickMic('glasses')
+    await ensureChat()
     const at = lastId()
-    await micOn('G2 안경 마이크')
-    await waitLog(/\[whisper\] 모델 준비 완료/, at, 90000)
-    playPcm(s1)
+    await micOn('glasses')
+    if (!entries.some(e => /\[whisper\] 모델 준비 완료/.test(e.message))) await waitLog(/\[whisper\] 모델 준비 완료/, at, 90000)
+    playPcm(s1q)
     const r = render(await waitLog(NEW_UTTERANCE('생각'), at, 60000))
     await sleep(1200)
     await shot('3b-whisper-glasses-mic')
@@ -156,7 +254,7 @@ async function main() {
     await sleep(3000)
     await phone({ type: 'visibility', state: 'visible' })
     await waitLog(/^NUNCHI_VISIBILITY visible/, at)
-    playPcm(s2)
+    playPcm(s2q)
     const r = render(await waitLog(NEW_UTTERANCE('시간'), at, 60000))
     await sleep(1200)
     await shot('5b-after-background')
@@ -167,22 +265,15 @@ async function main() {
   // (원본 말소리 -15dBFS → 앱 -46dBFS) 상대 = -8dB(앱 약 -54), 착용자 = +12dB+리미터(앱 약 -38)로 넣고 문턱을 -44/-50으로 맞춘다.
   // 실기기 문턱은 실제 안경 PCM으로 다시 정한다(시뮬레이터 dB는 근거 아님).
   await step('6. 화자 구분(상대 작게 → 새 추천 / 내가 추천 읽기 크게 → 선택 표시 / 내 말 크게 → 기록만)', async () => {
-    await phone({ type: 'click', selector: '.calib summary' })
-    for (const [sel, v] of [['#calib-me', '-44'], ['#calib-other', '-50']]) {
-      await phone({ type: 'click', selector: sel })
-      await phone({ type: 'text', text: v })
-    }
-    await waitLog(/^NUNCHI_CALIB \{"meAtLeast":-44,"otherAtMost":-50\}/, 0, 5000)
-    if (!entries.some(e => /\[mic\] audioControl\(true, G2 안경 마이크\) → true/.test(e.message))) {
-      await pickMic('glasses')
-      await micOn('G2 안경 마이크')
-    }
-    await inputUntil('down', /^NUNCHI_INPUT reset/)
+    await setCalib(-44, -50)
+    await ensureChat()
+    await micOn('glasses')
+    await phone({ type: 'click', selector: '#btn-reset' }) // 새 대화(대화 중 밀기는 동작 없음)
     const speakerAfter = async (at: number) => JSON.parse((await waitLog(/^NUNCHI_SPEAKER /, at, 60000)).message.replace(/^NUNCHI_SPEAKER /, ''))
     const out: string[] = []
 
     let at = lastId()
-    playPcm(levelPcm(s1, 'pcm-other-quiet', 'volume=-8dB'))
+    playPcm(s1q)
     const first = await speakerAfter(at)
     const r1 = render(await waitLog(NEW_UTTERANCE('생각'), at, 30000))
     if (first.speaker !== 'other') throw new Error(`상대(작게)를 ${first.speaker}로 판정: ${JSON.stringify(first)}`)
@@ -215,17 +306,15 @@ async function main() {
   })
 
   await step('3b-2. 폰 마이크(SDK Phone)도 같은 경로로 받아씀', async () => {
-    await inputUntil('long_press', /^NUNCHI_INPUT mic/) // 안경 마이크 끄기
-    await sleep(800)
-    await pickMic('phone')
+    await ensureChat()
     const at = lastId()
-    await micOn('폰 마이크')
+    await micOn('phone') // 듣는 중이면 앱이 폰 마이크로 다시 연다
     await sleep(1000)
-    playPcm(s1)
+    playPcm(s1q)
     const r = render(await waitLog(NEW_UTTERANCE('생각'), at, 60000))
     await sleep(1200)
     await shot('3b-2-whisper-phone-mic')
-    await inputUntil('long_press', /^NUNCHI_INPUT mic/)
+    await micToggle() // 끔
     await sleep(3000) // 늦게 끝난 받아쓰기가 다음 단계에 섞이지 않게
     return `"${r.utterance}" → ${r.top}`
   })
@@ -233,19 +322,64 @@ async function main() {
   if (MAC_SAY) {
     await step('3a. 맥 마이크(SFSpeechRecognizer) ← 스피커 say', async () => {
       await pickMic('mac')
+      micNow = 'mac'
       const at = lastId()
-      await inputUntil('long_press', /^NUNCHI_INPUT mic/)
+      if (!micListening) await micToggle()
       await sleep(4000) // 맥 받아쓰기가 처음 켜질 때 몇 초 걸린다
       sayAloud('언제 커피 한잔 해요.')
       const r = render(await waitLog(NEW_UTTERANCE('커피'), at, 45000))
       await sleep(1000)
       await shot('3a-mac-mic')
-      await inputUntil('long_press', /^NUNCHI_INPUT mic/)
+      await micToggle()
       return `"${r.utterance}" → ${r.top}`
     })
   }
 
-  await step('2d. 두 번 탭 = 종료 확인(shutDownPageContainer(1))', async () => {
+  // 데모: 앱이 G2 Simulator 앱 서버(/__g2sim/say)로 맥 say를 부르는지 본다. 밤에 소리가 나지 않게 맥 출력은 잠시 음소거한다.
+  // (로컬 모드의 받아쓰기는 BlackHole 입력이라 맥 스피커 소리를 듣지 못한다 → 여기서는 음성 재생 연결·흐름만 본다)
+  await step('7. 회사(데모) = 맥 음성으로 대화 재생(/__g2sim/say) → 두 번 탭으로 멈춤', async () => {
+    const osa = (cmd: string) => execFileSync('osascript', ['-e', cmd]).toString().trim()
+    const muted = osa('output muted of (get volume settings)')
+    osa('set volume with output muted')
+    try {
+      let at = lastId()
+      const last = entries.filter(e => /^NUNCHI_SCREEN /.test(e.message)).at(-1)
+      if (last && /^NUNCHI_SCREEN chat/.test(last.message)) {
+        await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
+        await waitLog(/^NUNCHI_SCREEN menu/, at)
+      }
+      // 회사 → 연애 → 회사(데모)
+      for (let i = 0; i < 2; i++) await inputUntil('down', /^NUNCHI_INPUT reset/)
+      await waitLog(/^NUNCHI_MENU .*> 3\. 회사\(데모\)/, at)
+      at = lastId()
+      await inputUntil('click', /^NUNCHI_INPUT next/)
+      await waitLog(/^NUNCHI_SCREEN chat work-demo/, at)
+      const started = await waitLog(/^NUNCHI_DEMO /, at, 60000)
+      if (/연결 필요/.test(started.message)) throw new Error(started.message)
+      const line = await waitLog(/^NUNCHI_DEMO (데모 1\/|맥 G2 Simulator 연결 필요)/, at, 90000)
+      if (/연결 필요/.test(line.message)) throw new Error(line.message)
+      await shot('7-demo-work')
+      at = lastId()
+      await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
+      await waitLog(/^NUNCHI_SCREEN menu/, at)
+      micListening = false
+      // 다음 단계(2d)를 위해 회사로 돌아가 들어간다
+      for (let i = 0; i < 2; i++) await inputUntil('up', /^NUNCHI_INPUT mode/)
+      await inputUntil('click', /^NUNCHI_INPUT next/)
+      await waitLog(/^NUNCHI_SCREEN chat work$/, at)
+      micListening = true
+      micNow = 'mac'
+      return `${started.message.replace('NUNCHI_DEMO ', '')} → ${line.message.replace('NUNCHI_DEMO ', '')} (맥 say 호출 성공, 음소거 상태)`
+    } finally {
+      if (muted !== 'true') osa('set volume without output muted')
+    }
+  })
+
+  await step('2d. 대화에서 두 번 탭 = 모드 선택 → 거기서 두 번 탭 = 종료 확인(shutDownPageContainer(1))', async () => {
+    const at = lastId()
+    await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
+    await waitLog(/^NUNCHI_SCREEN menu/, at)
+    await sleep(800)
     await inputUntil('double_click', /^NUNCHI_EXIT_CONFIRM/)
     await sleep(1500)
     await shot('2d-double-tap-exit')
