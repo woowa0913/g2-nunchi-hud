@@ -53,9 +53,12 @@ npm test                 # 단위 테스트
 npm run dev              # http://localhost:5173 (브라우저 미리보기)
 npm run simulate         # 다른 터미널: 공식 evenhub-simulator로 안경 화면
 npm run e2e              # 시뮬레이터 자동 검증 16개(룰 폴백, 길게 누르기·앱 메뉴·두 번 탭 종료 포함) + e2e-shots/에 안경 스크린샷. E2E_LLM=1이면 .env의 LLM 사용
+npm run e2e:g2sim        # G2 Simulator(0.7.0+) 로컬 모드 자동 검증 11단계: 제스처, 모델 실패 진단, 안경·폰 마이크 Whisper(가상 장치 PCM),
+                         # 시스템 메뉴·백그라운드 복귀, 두 번 탭 종료. -- --mac-say 면 맥 스피커→맥 마이크 받아쓰기도. 증거: e2e-shots/g2sim/
+npm run corpus:g2sim     # 회사·연애 각 10문장을 Whisper(PCM)·맥 마이크 두 경로로 돌려 받아쓰기·해석 표(e2e-shots/corpus/corpus.md)
 ```
 
-- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.6.0 이상)에서는 앱 목록의 **눈치 HUD**를 고르고 실행.
+- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치 HUD**를 고르고 실행.
   런처가 캐시에 `public/voice`를 복사하고 `npm run model`로 확인한다(apps.json `copyFromWorktree`·`prepare`)
 - 폰은 모델을 받은 뒤 형식(HTML 아님)·크기 59,707,625B·SHA-256을 확인하고 쓴다. 실패하면 진단에 원인이 그대로 나오고,
   실패한 받아쓰기 워커는 버리고 다음 시도에 새로 만든다. SDK 오디오 이벤트 로그(PCM 원음)는 `src/bridgePrivacy.ts`가 막는다
@@ -73,7 +76,7 @@ npm run e2e              # 시뮬레이터 자동 검증 16개(룰 폴백, 길�
 | 환경 | 경로 |
 |---|---|
 | Even 앱(실기기, QR 개발 서버·베타 설치), 공식 evenhub-simulator | **SDK 마이크**(`audioControl(true, Glasses)` 기본, 폰 마이크 선택 시 `audioControl(true, Phone)`, PCM 16kHz) → 말이 0.8초 끊기면 한 덩어리 → **폰 안 Whisper base Q5_1(WASM)** 받아쓰기 → 해석 |
-| G2 Simulator 로컬(맥북) 모드 | 웹 음성(G2 Simulator가 넣은 맥 마이크 + SFSpeechRecognizer 대용) |
+| G2 Simulator 로컬(맥북) 모드 | 기본 **맥 마이크**(G2 Simulator가 넣은 SFSpeechRecognizer 대용, 폰 화면 출처 '맥 마이크(시뮬레이터)'). 출처를 **안경/폰 마이크**로 바꾸면 실기기와 같은 SDK → Whisper 경로(공식 시뮬레이터 마이크 입력, 가상 장치 BlackHole로 PCM 주입 가능) |
 | 일반 Chrome | 웹 음성(Web Speech API) |
 
 - Even 앱 WebView는 웹 마이크(`getUserMedia`·Web Speech) 권한을 주지 않습니다. 그래서 실기기에서 예전 코드는 "마이크 권한이 거부됐어요"로 멈췄습니다.

@@ -9,3 +9,4 @@ e2e-shots-rehearsal-1213
 # 음성 모델은 npm run model 로 받는다(60MB)
 public/voice/*.bin
 public/voice/*.part
+.DS_Store
