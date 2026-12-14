@@ -1,6 +1,7 @@
 // evenhub-simulator 자동화 포트 E2E 검증.
 // 개발 서버와 시뮬레이터를 띄우고, 탭·위로/아래로 밀기·두 번 탭을 보내 HUD가 런타임 에러 없이 바뀌는지 확인한다.
-// 조작: 탭 = 예시 문장, 위로 밀기 = 회사↔연애, 아래로 밀기 = 새 대화, 두 번 탭 = 앱 동작 없음(실기기에서 Even '뒤로').
+// 조작: 탭 = 예시 문장, 위로 밀기 = 회사↔연애, 아래로 밀기 = 새 대화,
+// 길게 누르기·앱 메뉴(탭 후 길게) = 마이크 켜기/끄기, 두 번 탭 = 시스템 종료 확인(shutDownPageContainer(1)).
 // 실행: npx tsx scripts/e2e-verify.ts   (끝나면 띄운 프로세스를 정리한다)
 
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -95,7 +96,7 @@ async function waitForRender(what: string, match: (r: RenderLog) => boolean, fro
   }, 10000)
 }
 
-async function input(action: 'click' | 'double_click' | 'up' | 'down') {
+async function input(action: 'click' | 'double_click' | 'up' | 'down' | 'long_press' | 'long_press_release' | 'context_menu') {
   const res = await fetch(`${API}/api/input`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -181,18 +182,6 @@ async function main() {
   await waitForRender('알림 해제', x => x.notice === null && x.mode === 'LOVE', from + 1)
   await sleep(5000) // LLM이 켜진 개발 환경이면 재해석(최대 4초)이 끝날 때까지
 
-  // 두 번 탭: 앱은 모드·문장을 바꾸지 않는다(실기기에서는 Even 시스템의 '뒤로')
-  await pollConsole()
-  const before = renders().at(-1)!
-  await input('double_click')
-  await sleep(1500)
-  await pollConsole()
-  const afterDouble = renders().at(-1)!
-  check(
-    afterDouble.mode === before.mode && afterDouble.utterance === before.utterance && afterDouble.notice === null,
-    '두 번 탭: 앱 모드·문장 변화 없음',
-  )
-
   // 모드 전환 뒤 탭: 예시가 계속 순환
   from = renders().length
   await input('click')
@@ -208,6 +197,37 @@ async function main() {
   check(reset.heard === '' && reset.mode === 'WORK', '아래로 밀기: 새 대화, 모드 유지')
   await sleep(800)
   await screenshot('7-new-conversation')
+
+  // 길게 누르기 = 마이크 켜기/끄기. 앱 메뉴(context_menu → click) = 같은 동작.
+  const inputs = (name: string) => allEntries.filter(e => e.message.includes(`NUNCHI_INPUT ${name}`)).length
+  await input('long_press')
+  await input('long_press_release')
+  await waitFor('길게 누르기 → 마이크', async () => (await pollConsole(), inputs('mic') >= 1), 5000)
+  await sleep(2500)
+  await screenshot('8-mic-on')
+  await pollConsole()
+  const diagShown = allEntries.some(e => e.message.includes('[mic]') || e.message.includes('audioControl'))
+  console.log(`  (참고) 시뮬레이터 마이크 로그 ${diagShown ? '있음' : '없음'}`)
+  check(inputs('mic') === 1, '길게 누르기: 마이크 켜기/끄기 동작')
+  await input('context_menu')
+  await sleep(800)
+  await screenshot('9-context-menu')
+  await input('click')
+  await waitFor('메뉴 항목 → 마이크', async () => (await pollConsole(), inputs('mic') >= 2), 5000)
+  check(inputs('mic') === 2 && inputs('next') === 5, '앱 메뉴 "마이크 켜기/끄기": menuItemClickEvent 처리(탭으로 새지 않음)')
+  await sleep(1500)
+
+  // 두 번 탭(루트 페이지) = 시스템 종료 확인 창. 앱은 shutDownPageContainer(1)를 부른다.
+  await pollConsole()
+  const beforeExit = await screenshot('10-before-exit')
+  await input('double_click')
+  await waitFor('종료 확인 요청 로그', async () => {
+    await pollConsole()
+    return allEntries.some(e => e.message.includes('NUNCHI_EXIT_CONFIRM'))
+  }, 5000)
+  await sleep(1200)
+  const exitShot = await screenshot('11-exit-dialog')
+  check(!exitShot.equals(beforeExit), '두 번 탭: shutDownPageContainer(1) 호출, 안경 화면 바뀜(시뮬레이터 0.9.5는 확인 창 대신 빈 화면 — 실기기 확인)')
 
   await pollConsole()
   const errors = allEntries.filter(

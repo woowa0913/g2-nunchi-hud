@@ -1,13 +1,17 @@
 // 안경 쪽 렌더링. 576×288: 상대 말(맨 위) → 신호·감정 → 숨은 의도 → 직접 말할 답변 3줄.
 // 안경은 글자 크기·굵기가 한 가지라 강조는 밝기(textColor 0~4, SDK 0.0.14+)로 한다.
 // 답변은 한 줄씩 따로 컨테이너를 둬서 호감도가 가장 높은 줄만 밝게 할 수 있게 한다.
+// 맨 아래 한 줄(diag)은 마이크 진단: 실기기에서 받아쓰기가 어느 단계에서 멈췄는지 안경만 보고 알 수 있게 한다.
 import {
   CreateStartUpPageContainer,
+  MenuContainerProperty,
+  MenuItemProperty,
   TextContainerProperty,
   TextContainerUpgrade,
   type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk'
 import type { HudView } from '../hud/controller'
+import { MENU_ITEMS } from './input'
 
 const BRIGHT = 4
 const DIM = 2
@@ -18,6 +22,7 @@ const ZONES = [
   { key: 'reply1', id: 3, name: 'reply1', y: 146, height: 34 },
   { key: 'reply2', id: 5, name: 'reply2', y: 180, height: 34 },
   { key: 'reply3', id: 6, name: 'reply3', y: 214, height: 34 },
+  { key: 'diag', id: 7, name: 'diag', y: 252, height: 36 },
 ] as const
 type ZoneKey = (typeof ZONES)[number]['key']
 interface Cell {
@@ -28,7 +33,7 @@ interface Cell {
 // 빈 문자열 대신 공백 한 칸을 보낸다 (빈 내용은 이전 글자가 남을 수 있다).
 const glassText = (text: string) => text || ' '
 
-function toCells(view: HudView): Record<ZoneKey, Cell> {
+function toCells(view: HudView): Record<Exclude<ZoneKey, 'diag'>, Cell> {
   const lines = view.bottom.split('\n')
   const reply = (i: number): Cell => ({
     content: glassText(lines[i] ?? ''),
@@ -48,8 +53,8 @@ const same = (a: Cell | undefined, b: Cell | undefined) =>
   a !== undefined && b !== undefined && a.content === b.content && a.brightness === b.brightness
 
 /** 첫 화면을 만든다. 실패하면(안경·시뮬레이터 없음) null */
-export async function createGlassesPage(b: EvenAppBridge, first: HudView) {
-  const cells = toCells(first)
+export async function createGlassesPage(b: EvenAppBridge, first: HudView, firstDiag = ' ') {
+  const cells: Record<ZoneKey, Cell> = { ...toCells(first), diag: { content: glassText(firstDiag), brightness: DIM } }
   const containers = ZONES.map(
     zone =>
       new TextContainerProperty({
@@ -69,7 +74,14 @@ export async function createGlassesPage(b: EvenAppBridge, first: HudView) {
       }),
   )
   const created = await b.createStartUpPageContainer(
-    new CreateStartUpPageContainer({ containerTotalNum: containers.length, textObject: containers }),
+    new CreateStartUpPageContainer({
+      containerTotalNum: containers.length,
+      textObject: containers,
+      // 탭 후 길게 누르면 OS 메뉴에 이 항목이 들어간다(닫기는 시스템 항목이 맡는다).
+      menuObject: new MenuContainerProperty({
+        menuItems: MENU_ITEMS.map(m => new MenuItemProperty({ itemName: m.itemName, itemID: m.itemID })),
+      }),
+    }),
   )
   if (created !== 0) {
     console.warn('createStartUpPageContainer returned', created, '— 브라우저 미리보기로 동작')
@@ -108,7 +120,12 @@ export async function createGlassesPage(b: EvenAppBridge, first: HudView) {
 
   return {
     render(view: HudView) {
-      pending = toCells(view)
+      pending = { ...pending, ...toCells(view) }
+      if (!flushing) void flush()
+    },
+    /** 맨 아래 진단 줄. 바뀐 경우에만 보낸다 */
+    renderDiag(text: string) {
+      pending = { ...pending, diag: { content: glassText(text), brightness: DIM } }
       if (!flushing) void flush()
     },
   }

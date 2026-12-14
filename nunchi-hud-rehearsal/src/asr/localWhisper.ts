@@ -61,13 +61,14 @@ export function createLocalWhisper(): LocalWhisper {
           resolve()
         } else if (data?.type === 'error') {
           console.warn('[whisper] 모델 로딩 실패:', data.message)
-          fail('음성 모델(voice/ggml-base-q5_1.bin)을 불러오지 못했어요')
+          // 실기기 진단용으로 원인 문장을 붙인다(파일 없음·메모리 부족·WASM 실패를 구분하려고).
+          fail(`음성 모델을 불러오지 못했어요: ${String(data.message ?? '').slice(0, 120)}`)
         }
       }
       w.addEventListener('message', onMsg)
       w.onerror = e => {
         console.warn('[whisper] worker error:', e.message)
-        fail('이 기기에서 음성 받아쓰기(WebAssembly)를 시작하지 못했어요')
+        fail(`이 기기에서 음성 받아쓰기(WebAssembly)를 시작하지 못했어요${e.message ? `: ${e.message.slice(0, 120)}` : ''}`)
       }
       w.postMessage({ type: 'init', api: local(api), js: local(js), wasm: local(wasm), model: local(MODEL_PATH) })
     })
@@ -79,6 +80,14 @@ export function createLocalWhisper(): LocalWhisper {
     running = true
     try {
       for (let job = queue.shift(); job; job = queue.shift()) {
+        // 마이크는 모델보다 먼저 열린다. 모델이 다 읽힐 때까지 기다리고, 읽기에 실패했으면 빈 결과로 넘긴다.
+        try {
+          if (!warm) throw new Error('model not loading')
+          await warm
+        } catch {
+          job.done('')
+          continue
+        }
         const w = ensureWorker()
         const id = ++nextId
         const text = await new Promise<string>(resolve => {

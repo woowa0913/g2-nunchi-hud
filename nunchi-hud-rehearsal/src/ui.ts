@@ -9,6 +9,7 @@ export interface UiHandlers {
   onMode: () => void
   onSubmit: (text: string) => void
   onMic: () => void
+  onMicSource: (prefer: 'glasses' | 'phone') => void
   onReset: () => void
 }
 
@@ -20,6 +21,8 @@ let statusEl: HTMLDivElement
 let heardEl: HTMLDivElement
 let micBtn: HTMLButtonElement
 let micNoteEl: HTMLDivElement
+let micSourceEl: HTMLFieldSetElement
+let diagEl: HTMLPreElement
 
 export function mountUi(handlers: UiHandlers) {
   const app = document.querySelector<HTMLDivElement>('#app')!
@@ -43,13 +46,18 @@ export function mountUi(handlers: UiHandlers) {
       <div class="mic">
         <button id="btn-mic" type="button">마이크 듣기 시작</button>
         <div id="mic-note" class="mic-note"></div>
+        <fieldset id="mic-source" class="mic-source" hidden>
+          <label><input type="radio" name="mic-source" value="glasses" checked /> 안경 마이크</label>
+          <label><input type="radio" name="mic-source" value="phone" /> 폰 마이크</label>
+        </fieldset>
       </div>
+      <pre id="mic-diag" class="mic-diag" aria-label="마이크 진단"></pre>
       <div class="buttons">
         <button id="btn-tap" type="button">예시 문장<small>안경: 탭</small></button>
         <button id="btn-mode" type="button">회사↔연애<small>안경: 위로 밀기</small></button>
         <button id="btn-reset" type="button">새 대화<small>안경: 아래로 밀기</small></button>
       </div>
-      <p class="help">안경 조작 · ${GLASSES_HELP.next} · ${GLASSES_HELP.mode} · ${GLASSES_HELP.reset}. 두 번 탭은 Even 앱의 '뒤로'예요.</p>
+      <p class="help">안경 조작 · ${GLASSES_HELP.next} · ${GLASSES_HELP.mode} · ${GLASSES_HELP.reset} · ${GLASSES_HELP.mic} · ${GLASSES_HELP.exit}</p>
     </main>
   `
   topEl = app.querySelector('#hud-top')!
@@ -59,6 +67,12 @@ export function mountUi(handlers: UiHandlers) {
   micBtn = app.querySelector('#btn-mic')!
   micNoteEl = app.querySelector('#mic-note')!
   micBtn.addEventListener('click', handlers.onMic)
+  micSourceEl = app.querySelector('#mic-source')!
+  diagEl = app.querySelector('#mic-diag')!
+  micSourceEl.addEventListener('change', e => {
+    const value = (e.target as HTMLInputElement).value
+    if (value === 'glasses' || value === 'phone') handlers.onMicSource(value)
+  })
   statusEl = app.querySelector('#status')!
   heardEl = app.querySelector('#heard')!
 
@@ -86,6 +100,19 @@ export function setMic(listening: boolean, note: string, disabled = false) {
   micBtn.classList.toggle('on', listening)
   micBtn.disabled = disabled
   micNoteEl.textContent = note
+}
+
+/** Even 앱(브리지 있음)에서만 소리 출처를 고르게 한다. 안경 화면이 없으면 폰 마이크만 */
+export function setMicSourceVisible(visible: boolean, glasses: boolean) {
+  if (!micSourceEl) return
+  micSourceEl.hidden = !visible
+  const g = micSourceEl.querySelector<HTMLInputElement>('input[value="glasses"]')!
+  g.disabled = !glasses
+  if (!glasses) micSourceEl.querySelector<HTMLInputElement>('input[value="phone"]')!.checked = true
+}
+
+export function setDiag(text: string) {
+  if (diagEl && diagEl.textContent !== text) diagEl.textContent = text
 }
 
 export function renderPreview(view: HudView, state: HudState) {
@@ -151,6 +178,10 @@ function injectStyles() {
     .mic button.on { color: #3CFA44; border-color: #3CFA44; }
     .mic button:disabled { opacity: 0.5; cursor: default; }
     .mic-note { font-size: 13px; color: #A7A7A7; }
+    .mic-source { display: flex; gap: 12px; border: 0; padding: 0; margin: 0; font-size: 13px; }
+    .mic-diag { margin: 0; padding: 8px 10px; border: 1px dashed #3E3E3E; border-radius: 8px;
+      font: 12px/1.5 ui-monospace, Menlo, monospace; color: #A7A7A7; white-space: pre-wrap; }
+    .mic-diag:empty { display: none; }
     .buttons { display: flex; gap: 8px; }
     .buttons button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
     .buttons small { font-size: 11px; color: #A7A7A7; }
