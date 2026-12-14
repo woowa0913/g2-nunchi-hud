@@ -1,0 +1,495 @@
+// 뉘앙스 디코딩 엔진.
+// 입력: transcript, mode(WORK 회사 | LOVE 연애). 두 모드 모두 한국어다.
+// 출력: signal / intent 각 1줄 + 직접 말할 답변 대안 3가지(모든 줄 20자 이내) + 감정 정량화.
+// 답변은 행동 지침이 아니라 그대로 소리 내어 말할 수 있는 문장이고, 상대 기분이 상하지 않게 쓴다.
+// LLM 키가 없거나 호출이 실패·지연되면 룰 기반 폴백이 같은 형식으로 답한다.
+
+export type Mode = 'WORK' | 'LOVE'
+
+/** 화면에 보이는 모드 이름 */
+export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애' }
+
+export const EMOTIONS = ['긍정', '부정', '호감', '비호감', '궁금', '확신', '적개심', '질의'] as const
+export type Emotion = (typeof EMOTIONS)[number]
+
+export const MAX_LINE = 20
+/** 직접 말할 답변은 항상 대안 3가지를 낸다. */
+export const REPLY_COUNT = 3
+
+export interface NuanceResult {
+  signal: string
+  intent: string
+  /** 상대에게 그대로 말할 수 있는 답변 대안 3가지 (기분 상하지 않게) */
+  replies: string[]
+  /** 답변별 예상 호감도 변화(퍼센트포인트, replies와 같은 순서). 양수는 상승, 음수는 하락 */
+  likability: number[]
+  /** 가장 큰 감정 */
+  emotion: Emotion
+  /** 가장 큰 감정의 비율(0~100, 전체 합 100 기준) */
+  percent: number
+  /** 전체 감정 분포(합 100) */
+  emotions: Record<Emotion, number>
+  source: 'rule' | 'llm'
+  /** 분석에 반영한 앞 대화 수. 문맥 분석은 LLM 경로에서만 한다. 룰 폴백은 항상 0 */
+  contextTurns: number
+  /** 매칭된 룰 id. 룰에 안 걸리면 'unclear' */
+  ruleId: string
+}
+
+type Weights = Partial<Record<Emotion, number>>
+
+interface Rule {
+  id: string
+  mode: Mode
+  pattern: RegExp
+  signal: string
+  intent: string
+  replies: string[]
+  /** 답변별 예상 호감도 변화. 측정값이 아니라 말투 유형으로 정한 어림값이다 (공감·감사 15, 부드러운 질문 10, 화제 전환 5) */
+  likability: number[]
+  emotions: Weights
+}
+
+// 위에서부터 먼저 걸리는 룰이 이긴다. 구체적인 신호를 위에 둔다.
+export const RULES: Rule[] = [
+  // ── 회사 모드: 사회적 지능 낮은 말투 3종 ─────────────────────────────
+  {
+    id: 'work-no-filter',
+    mode: 'WORK',
+    pattern: /솔직히 말해서|기분 나쁘게 듣지|팩트는|살\s?쪘|늙어 보|못생|내가 틀린 말/,
+    signal: '필터 없음',
+    intent: '솔직함 아닌 무례함',
+    replies: ["그 말은 조금 아프네요", "걱정해 줘서 고마워요", "다른 얘기 해볼까요?"],
+    likability: [5, 15, 5],
+    emotions: { 비호감: 45, 적개심: 30, 확신: 25 },
+  },
+  {
+    id: 'work-monologue',
+    mode: 'WORK',
+    pattern: /나도 그런 적|나 때는|저도 예전에|내 얘기|내가 말이야|나는 말이야|그건 아무것도 아니야/,
+    signal: '혼자 떠듦',
+    intent: '대화를 자기 얘기로',
+    replies: ["그랬군요, 힘드셨겠어요", "제 얘기도 들어주실래요?", "아까 얘기로 돌아가도 돼요?"],
+    likability: [15, 5, 5],
+    emotions: { 확신: 45, 비호감: 30, 긍정: 25 },
+  },
+  {
+    id: 'work-miss-point',
+    mode: 'WORK',
+    pattern: /정확히는|엄밀히|아니 그게 아니라|\d+\s?(분|개|명|원|시|퍼센트|%)?\s?(이|가)?\s?아니(고|라)/,
+    signal: '맥 못 짚음',
+    intent: '표면 단어에 집착 중',
+    replies: ["정확히 짚어주셨네요", "제 뜻은 이거였어요", "중요한 건 이 부분이에요"],
+    likability: [15, 5, 10],
+    emotions: { 확신: 50, 부정: 30, 비호감: 20 },
+  },
+  // ── 회사 모드: 반어법·돌려 말하기·마무리 신호 ────────────────────────
+  {
+    id: 'work-irony',
+    mode: 'WORK',
+    pattern: /잘[~\s]*한다|잘[~\s]*하는 짓|참 잘했|대단하시네|퍽이나|가관이/,
+    signal: '반어법 감지',
+    intent: '칭찬 아닌 불만 표현',
+    replies: ["제가 놓친 게 있었네요", "불편하셨다면 죄송해요", "어떤 점이 아쉬우셨어요?"],
+    likability: [10, 15, 10],
+    emotions: { 부정: 45, 적개심: 35, 비호감: 20 },
+  },
+  {
+    id: 'work-meal',
+    mode: 'WORK',
+    pattern: /(언제|조만간|다음에)\s?(밥|술|커피)\s?한번/,
+    signal: '인사치레',
+    intent: '실제 약속은 아니에요',
+    replies: ["좋죠, 저도 반가웠어요", "네, 조만간 연락드릴게요", "말씀만으로도 감사해요"],
+    likability: [15, 10, 10],
+    emotions: { 긍정: 50, 호감: 30, 확신: 20 },
+  },
+  {
+    id: 'work-soft-no',
+    mode: 'WORK',
+    pattern: /생각해\s?(볼|보)|검토해\s?(볼|보)|고민해\s?(볼|보)|어려울 것 같|좀 그렇/,
+    signal: '완곡한 거절',
+    intent: '사실상 거절이에요',
+    replies: ["천천히 생각해 보세요", "걸리는 점 있으실까요?", "다른 안도 준비해 볼게요"],
+    likability: [15, 10, 5],
+    emotions: { 부정: 55, 비호감: 25, 확신: 20 },
+  },
+  {
+    id: 'work-wrap-up',
+    mode: 'WORK',
+    pattern: /바쁘실 텐데|시간이 벌써|늦었네|그럼 이만|다음에 또|들어가 보(셔야|세요)/,
+    signal: '대화 마무리 신호',
+    intent: '이제 끝내고 싶어요',
+    replies: ["오늘 시간 감사했어요", "남은 건 메일로 드릴게요", "다음에 또 뵙겠습니다"],
+    likability: [15, 5, 10],
+    emotions: { 부정: 40, 확신: 35, 긍정: 25 },
+  },
+  // ── 연애 모드: 소개팅·썸·연인 사이의 돌려 말하기 ───────────────
+  {
+    id: 'love-friendzone',
+    mode: 'LOVE',
+    pattern: /좋은 (사람|분|오빠|친구)|편한 (사람|오빠|친구|사이)|친구로 (지내|남)/,
+    signal: '친구 선 긋기',
+    intent: '이성으로는 아직이에요',
+    replies: ["편하게 봐줘서 고마워요", "저는 조금 더 궁금해요", "천천히 알아가도 될까요?"],
+    likability: [10, 5, 15],
+    emotions: { 부정: 45, 호감: 30, 확신: 25 },
+  },
+  {
+    id: 'love-keeping-options',
+    mode: 'LOVE',
+    pattern: /다른 분도|여러 (명|분)|아직 (잘 )?모르겠|마음을? 못 정|최종 선택/,
+    signal: '어장 관리 주의',
+    intent: '아직 마음 못 정했어요',
+    replies: ["솔직히 말해줘서 고마워요", "저는 마음이 정해졌어요", "천천히 결정해도 돼요"],
+    likability: [10, 15, 10],
+    emotions: { 부정: 40, 궁금: 35, 확신: 25 },
+  },
+  {
+    id: 'love-jealous',
+    mode: 'LOVE',
+    pattern: /인기 많|누구랑 (있었|갔|만났|먹었)|그 (여자|남자|사람) 누구|다른 (여자|남자)/,
+    signal: '질투 신호',
+    intent: '확신을 듣고 싶어요',
+    replies: ["제 눈엔 한 사람뿐이에요", "궁금했죠? 다 말해 줄게요", "신경 쓰이게 해서 미안해요"],
+    likability: [15, 10, 10],
+    emotions: { 궁금: 40, 부정: 35, 호감: 25 },
+  },
+  {
+    id: 'love-test',
+    mode: 'LOVE',
+    pattern: /달라진 거|뭐 바뀐|살\s?(쪘|찐)|나 어때|어느 쪽이 (나아|예뻐)/,
+    signal: '정답 있는 질문',
+    intent: '알아봐 주길 바라요',
+    replies: ["오늘 분위기 더 좋아요", "머리 바꿨죠? 잘 어울려요", "매일 봐도 새로워요"],
+    likability: [10, 15, 10],
+    emotions: { 궁금: 45, 호감: 30, 확신: 25 },
+  },
+  {
+    id: 'love-whatever',
+    mode: 'LOVE',
+    pattern: /아무거나|다 좋아|상관없어|알아서 해|네 마음대로/,
+    signal: '아무거나 함정',
+    intent: '사실 원하는 게 있어요',
+    replies: ["파스타 어때요, 괜찮아요?", "지난번 그 집 갈까요?", "두 개 중에 골라 볼래요?"],
+    likability: [10, 15, 10],
+    emotions: { 부정: 40, 궁금: 35, 확신: 25 },
+  },
+  {
+    id: 'love-not-ok',
+    mode: 'LOVE',
+    pattern: /괜찮(아|다니까|다고)|됐어|아니야,? 됐|신경 쓰지 마|아무것도 아니/,
+    signal: '괜찮지 않음',
+    intent: '서운한데 참는 중',
+    replies: ["제가 마음 쓰이게 했죠?", "편할 때 얘기해 줘요", "서운했다면 미안해요"],
+    likability: [10, 10, 15],
+    emotions: { 부정: 50, 비호감: 25, 적개심: 25 },
+  },
+  {
+    id: 'love-busy',
+    mode: 'LOVE',
+    pattern: /요즘 (좀 |너무 )?바빠|바빠서|일이 많아|시간이 안/,
+    signal: '바쁨 핑계',
+    intent: '우선순위가 아니에요',
+    replies: ["바쁜데 답 줘서 고마워요", "여유 될 때 연락 줘요", "무리하지 말고 쉬어요"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 50, 비호감: 25, 확신: 25 },
+  },
+  {
+    id: 'love-good-night',
+    mode: 'LOVE',
+    pattern: /피곤|졸려|먼저 잘게|이만 잘게|자야겠/,
+    signal: '대화 종료 신호',
+    intent: '오늘은 여기까지예요',
+    replies: ["오늘 얘기 즐거웠어요", "푹 자고 내일 얘기해요", "잘 자요, 좋은 꿈 꿔요"],
+    likability: [10, 10, 15],
+    emotions: { 부정: 35, 확신: 35, 긍정: 30 },
+  },
+  {
+    id: 'love-someday',
+    mode: 'LOVE',
+    pattern: /다음에 (봐|보자|봬)|나중에 연락|연락할게|언제 한번 (봐|보자)/,
+    signal: '기약 없는 약속',
+    intent: '다음이 없을 수 있어요',
+    replies: ["오늘 정말 즐거웠어요", "토요일 어때요?", "연락 기다릴게요"],
+    likability: [15, 10, 5],
+    emotions: { 부정: 40, 긍정: 35, 확신: 25 },
+  },
+  {
+    id: 'love-interest',
+    mode: 'LOVE',
+    pattern: /뭐 해|밥은? 먹었|잘 들어갔|주말에 뭐|보고 싶/,
+    signal: '관심 신호',
+    intent: '더 얘기하고 싶어요',
+    replies: ["마침 생각하고 있었어요", "저도 궁금했어요, 뭐 해요?", "주말에 같이 밥 먹을래요?"],
+    likability: [15, 10, 10],
+    emotions: { 호감: 50, 궁금: 30, 긍정: 20 },
+  },
+]
+
+const UNCLEAR: Record<Mode, Pick<NuanceResult, 'signal' | 'intent' | 'replies' | 'likability'>> = {
+  WORK: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["네, 그렇군요", "조금 더 말씀해 주세요", "제가 이해한 게 맞을까요?"], likability: [5, 10, 10] },
+  LOVE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["그렇구나, 더 듣고 싶어요", "그때 기분이 어땠어요?", "제가 잘 이해한 걸까요?"], likability: [10, 10, 5] },
+}
+
+/** 공백 포함 글자 수(코드포인트 기준) */
+export function lineLength(s: string): number {
+  return [...s].length
+}
+
+/** 20자 이내·비어 있지 않게 강제한다. */
+export function clampLine(s: unknown, fallback: string): string {
+  const text = typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
+  const base = text || fallback
+  return [...base].slice(0, MAX_LINE).join('').trim() || fallback
+}
+
+export const LIKABILITY_LIMIT = 30
+const LIKABILITY_DEFAULT = 5
+
+/** 호감도 변화를 -30~30의 정수로 맞춘다. 숫자가 아니면 기본값을 쓴다. */
+export function clampLikability(value: unknown): number {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
+  if (!Number.isFinite(n)) return LIKABILITY_DEFAULT
+  return Math.max(-LIKABILITY_LIMIT, Math.min(LIKABILITY_LIMIT, Math.round(n)))
+}
+
+export type ReplySet = Pick<NuanceResult, 'replies' | 'likability'>
+
+/**
+ * 답변을 정확히 3개, 각 20자 이내로 맞추고 답변마다 호감도 변화를 붙인다.
+ * list 항목은 문자열이거나 { text, likability } 객체다. 모자라면 대체 문구로 채운다.
+ */
+export function buildReplies(list: unknown, effects: unknown, fallback: ReplySet): ReplySet {
+  const items = Array.isArray(list) ? list : typeof list === 'string' ? [list] : []
+  const replies: string[] = []
+  const likability: number[] = []
+  items.forEach((item, i) => {
+    if (replies.length === REPLY_COUNT) return
+    const isObj = typeof item === 'object' && item !== null
+    const obj = item as { text?: unknown; likability?: unknown }
+    const line = clampLine(isObj ? obj.text : item, '')
+    if (!line || replies.includes(line)) return
+    replies.push(line)
+    likability.push(clampLikability(isObj ? obj.likability : Array.isArray(effects) ? effects[i] : undefined))
+  })
+  fallback.replies.forEach((line, i) => {
+    if (replies.length === REPLY_COUNT || replies.includes(line)) return
+    replies.push(line)
+    likability.push(clampLikability(fallback.likability[i]))
+  })
+  return { replies, likability }
+}
+
+function emptyScores(): Record<Emotion, number> {
+  return { 긍정: 0, 부정: 0, 호감: 0, 비호감: 0, 궁금: 0, 확신: 0, 적개심: 0, 질의: 0 }
+}
+
+/** 가중치를 합 100의 퍼센트로 정규화하고 가장 큰 감정을 고른다. 결정적이다. */
+export function quantify(weights: Weights): Pick<NuanceResult, 'emotion' | 'percent' | 'emotions'> {
+  const scores = emptyScores()
+  for (const e of EMOTIONS) {
+    const v = Number(weights[e])
+    scores[e] = Number.isFinite(v) && v > 0 ? v : 0
+  }
+  let total = EMOTIONS.reduce((sum, e) => sum + scores[e], 0)
+  if (total <= 0) {
+    scores.확신 = 1
+    total = 1
+  }
+  const emotions = emptyScores()
+  let top: Emotion = EMOTIONS[0]
+  for (const e of EMOTIONS) {
+    emotions[e] = Math.round((scores[e] / total) * 100)
+    if (scores[e] > scores[top]) top = e // 동점이면 EMOTIONS 순서상 앞이 이긴다
+  }
+  return { emotion: top, percent: emotions[top], emotions }
+}
+
+/** 문장 표면 단서(물음표·느낌표·긍부정 단어)로 감정 가중치를 보정한다. */
+function lexicalCues(text: string): Weights {
+  const w: Weights = {}
+  if (/[?？]/.test(text)) {
+    w.질의 = 30
+    w.궁금 = 15
+  }
+  if (/[!！]/.test(text)) w.확신 = 10
+  if (/좋아|감사|고마|thank|great|glad/i.test(text)) w.긍정 = 15
+  if (/싫|짜증|화나|hate|annoy|terrible/i.test(text)) w.적개심 = 15
+  return w
+}
+
+function mergeWeights(a: Weights, b: Weights): Weights {
+  const out: Weights = { ...a }
+  for (const e of EMOTIONS) {
+    if (b[e]) out[e] = (out[e] ?? 0) + (b[e] ?? 0)
+  }
+  return out
+}
+
+/** 룰 기반 디코딩. 네트워크·키 없이 항상 동작한다. */
+export function decodeByRule(transcript: string, mode: Mode): NuanceResult {
+  const text = (transcript ?? '').trim()
+  const rule = RULES.find(r => r.mode === mode && r.pattern.test(text))
+  if (rule) {
+    return {
+      signal: clampLine(rule.signal, UNCLEAR[mode].signal),
+      intent: clampLine(rule.intent, UNCLEAR[mode].intent),
+      ...buildReplies(rule.replies, rule.likability, UNCLEAR[mode]),
+      ...quantify(mergeWeights(rule.emotions, lexicalCues(text))),
+      source: 'rule',
+      contextTurns: 0,
+      ruleId: rule.id,
+    }
+  }
+  return {
+    ...UNCLEAR[mode],
+    ...quantify(mergeWeights({ 확신: 20 }, lexicalCues(text))),
+    source: 'rule',
+    contextTurns: 0,
+    ruleId: 'unclear',
+  }
+}
+
+/** 문맥으로 넘기는 앞 대화의 최대 개수와 한 문장 최대 길이 */
+export const MAX_CONTEXT_TURNS = 6
+const MAX_CONTEXT_CHARS = 200
+
+export interface DecodeOptions {
+  apiKey?: string
+  /**
+   * 'anthropic'(기본): Anthropic Messages API.
+   * 'openai': OpenAI 호환 chat/completions (사내 LLM 게이트웨이 등).
+   */
+  apiFormat?: 'anthropic' | 'openai'
+  /** 개발 서버 프록시가 키를 붙여 주는 경우 true. 이때는 apiKey 없이도 LLM을 부른다 */
+  keyViaProxy?: boolean
+  /** 이 발화보다 앞서 들은 말들(오래된 것부터). LLM 경로에서만 쓰인다 */
+  history?: string[]
+  /** 기본 1500ms. 넘으면 룰 폴백 */
+  timeoutMs?: number
+  fetchImpl?: typeof fetch
+  apiUrl?: string
+  model?: string
+}
+
+const DEFAULT_API_URL = 'https://api.anthropic.com/v1/messages'
+const DEFAULT_MODEL = 'claude-haiku-5-5'
+
+function trimHistory(history: string[] | undefined): string[] {
+  return (history ?? [])
+    .map(h => [...(h ?? '').replace(/\s+/g, ' ').trim()].slice(0, MAX_CONTEXT_CHARS).join(''))
+    .filter(Boolean)
+    .slice(-MAX_CONTEXT_TURNS)
+}
+
+function buildPrompt(transcript: string, mode: Mode, history: string[]): string {
+  const scene = mode === 'WORK' ? '직장·업무 대화' : '소개팅·썸·연인 사이의 대화'
+  const examples =
+    mode === 'WORK'
+      ? '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음'
+      : '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호'
+  const tone =
+    mode === 'WORK'
+      ? '정중한 업무 말투(존댓말)'
+      : '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말'
+  return [
+    `당신은 ${scene}에서 상대가 방금 한 말의 속뜻을 읽어 주는 눈치 코치입니다. 듣는 사람(안경 착용자)이 바로 소리 내어 말할 답을 골라 줍니다.`,
+    `아래 순서대로 판단하고, 설명 없이 JSON 객체 하나만 출력하세요.`,
+    `1) want: 상대가 지금 이 말로 듣는 사람에게 바라는 것을 한 문장으로 적습니다. 앞 대화가 있으면 반드시 그 흐름에서 읽습니다.`,
+    `2) signal: 신호 종류. 말 그대로의 뜻이 진심이면 억지로 숨은 뜻을 만들지 말고 "진심 어린 호감", "직접적인 불만", "솔직한 칭찬"처럼 있는 그대로 적습니다. 참고 예시(${examples})는 실제로 들어맞을 때만 쓰고, 맞지 않으면 직접 이름을 붙입니다.`,
+    `3) intent: 속뜻을 16자 이내의 완결된 짧은 말로 (예: "헤어지기 아쉬워요", "사실상 거절이에요"). 길게 풀어 쓰지 않습니다.`,
+    `4) replies: 서로 다른 답 3개. 각각 상대의 마지막 말에 바로 이어서 할 수 있는 대답이어야 합니다. 대화에 나오지 않은 장소·물건·사람·약속을 지어내지 않습니다. 비난·비꼼·훈계 없이 ${tone}로 씁니다.`,
+    `5) likability: 그 답을 들었을 때 상대의 호감이 몇 퍼센트포인트 오르내릴지 -30~30 정수로 어림합니다. want를 가장 잘 채워 주고 앞 대화 흐름에 가장 잘 맞는 답에 가장 높은 값을 주고, 3개의 값은 서로 다르게 합니다. 화제를 돌리거나 want를 비켜 가는 답은 낮게 줍니다.`,
+    `6) emotions: 상대의 감정 분포. 정수이고 합이 100입니다.`,
+    `signal, intent, 각 reply의 text는 한국어로 씁니다. 안경 화면이 좁아서 공백 포함 ${MAX_LINE}자를 넘으면 뒤가 잘립니다. 각각 8~16자의 짧은 한 문장으로 끝맺으세요 (예: "저도 더 있고 싶어요" 10자).`,
+    `출력 형식: {"want":"...","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":15}],"emotions":{"긍정":0,"부정":0,"호감":0,"비호감":0,"궁금":0,"확신":0,"적개심":0,"질의":0}}`,
+    ...(history.length
+      ? [
+          `Earlier in this same conversation, oldest first (마이크에 들린 말이라 듣는 사람 자신의 말이 섞여 있을 수 있습니다): ${JSON.stringify(history)}`,
+          `감정 퍼센트와 답 3개는 마지막 말 하나가 아니라 위 대화가 흘러온 방향에 맞아야 합니다.`,
+        ]
+      : [`앞 대화는 없습니다. 마지막 말만 보고 판단하되, 모르는 상황을 지어내지 않습니다.`]),
+    `Latest utterance to decode: ${JSON.stringify(transcript)}`,
+  ].join('\n')
+}
+
+function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResult | null {
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  let obj: Record<string, unknown>
+  try {
+    obj = JSON.parse(raw.slice(start, end + 1))
+  } catch {
+    return null
+  }
+  if (typeof obj.signal !== 'string' || typeof obj.intent !== 'string') {
+    return null
+  }
+  const weights = obj.emotions && typeof obj.emotions === 'object' ? (obj.emotions as Weights) : {}
+  return {
+    signal: clampLine(obj.signal, UNCLEAR[mode].signal),
+    intent: clampLine(obj.intent, UNCLEAR[mode].intent),
+    ...buildReplies(obj.replies ?? obj.guides ?? obj.guide, obj.likability, UNCLEAR[mode]),
+    ...quantify(weights),
+    source: 'llm',
+    contextTurns,
+    ruleId: 'llm',
+  }
+}
+
+async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions): Promise<NuanceResult | null> {
+  const doFetch = opts.fetchImpl ?? globalThis.fetch
+  if (!doFetch || (!opts.apiKey && !opts.keyViaProxy)) return null
+  const openai = opts.apiFormat === 'openai'
+  const history = trimHistory(opts.history)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1500)
+  try {
+    const res = await doFetch(opts.apiUrl ?? DEFAULT_API_URL, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: openai
+        ? { 'content-type': 'application/json', ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) }
+        : {
+            'content-type': 'application/json',
+            'x-api-key': opts.apiKey ?? '',
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+      body: JSON.stringify({
+        model: opts.model ?? DEFAULT_MODEL,
+        // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
+        ...(openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }),
+        messages: [{ role: 'user', content: buildPrompt(transcript, mode, history) }],
+      }),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as {
+      content?: Array<{ type?: string; text?: string }>
+      choices?: Array<{ message?: { content?: string } }>
+    }
+    const text = openai
+      ? (data.choices?.[0]?.message?.content ?? '')
+      : (data.content ?? []).map(b => b.text ?? '').join('')
+    return parseLlmJson(text, mode, history.length)
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 앞 대화 문맥(opts.history)을 반영한 감정 퍼센트와 답변은 LLM이 연결됐을 때만 나온다.
+ * 룰 폴백은 마지막 한 문장만 보고 답한다 (contextTurns = 0).
+ */
+/** LLM을 먼저 시도하고, 키 없음·실패·시간 초과·형식 오류면 룰 폴백으로 답한다. 던지지 않는다. */
+export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
+  if (opts.apiKey || opts.keyViaProxy) {
+    const llm = await decodeByLlm(transcript, mode, opts)
+    if (llm) return llm
+  }
+  return decodeByRule(transcript, mode)
+}

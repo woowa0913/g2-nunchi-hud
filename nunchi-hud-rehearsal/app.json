@@ -1,0 +1,10 @@
+{
+  "package_id": "com.woowa0913.nunchihud",
+  "edition": "202601",
+  "name": "눈치 HUD",
+  "version": "1.0.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [],
+  "supported_languages": ["ko"]
+}

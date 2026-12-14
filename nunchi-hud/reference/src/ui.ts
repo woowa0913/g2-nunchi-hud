@@ -1,0 +1,158 @@
+// 폰/브라우저 쪽 화면. 576×288 HUD 미리보기 + 텍스트 입력 + 버튼.
+// 시뮬레이터가 안 뜰 때 이 화면이 시연 폴백이 된다.
+
+import type { HudState, HudView } from './hud/controller'
+
+export interface UiHandlers {
+  onTap: () => void
+  onDoubleTap: () => void
+  onSubmit: (text: string) => void
+  onMic: () => void
+  onReset: () => void
+}
+
+let topEl: HTMLDivElement
+let midEl: HTMLDivElement
+let bottomEl: HTMLDivElement
+let hudHeardEl: HTMLDivElement
+let statusEl: HTMLDivElement
+let heardEl: HTMLDivElement
+let micBtn: HTMLButtonElement
+let micNoteEl: HTMLDivElement
+
+export function mountUi(handlers: UiHandlers) {
+  const app = document.querySelector<HTMLDivElement>('#app')!
+  app.innerHTML = `
+    <main class="panel">
+      <header>
+        <h1>Nunchi HUD</h1>
+        <div id="status" class="status">연결 중…</div>
+      </header>
+      <section class="hud" aria-live="polite">
+        <div id="hud-heard" class="zone zone-heard"></div>
+        <div id="hud-top" class="zone zone-top"></div>
+        <div id="hud-mid" class="zone zone-mid"></div>
+        <div id="hud-bottom" class="zone zone-bottom"></div>
+      </section>
+      <div id="heard" class="heard"></div>
+      <form id="say">
+        <input id="say-input" type="text" autocomplete="off" placeholder="상대가 한 말을 입력하세요" />
+        <button type="submit">디코딩</button>
+      </form>
+      <div class="mic">
+        <button id="btn-mic" type="button">마이크 듣기 시작</button>
+        <div id="mic-note" class="mic-note"></div>
+      </div>
+      <div class="buttons">
+        <button id="btn-tap" type="button">탭 · 데모 발화</button>
+        <button id="btn-double" type="button">더블탭 · 회사 ↔ 연애</button>
+        <button id="btn-reset" type="button">새 대화</button>
+      </div>
+    </main>
+  `
+  topEl = app.querySelector('#hud-top')!
+  midEl = app.querySelector('#hud-mid')!
+  bottomEl = app.querySelector('#hud-bottom')!
+  hudHeardEl = app.querySelector('#hud-heard')!
+  micBtn = app.querySelector('#btn-mic')!
+  micNoteEl = app.querySelector('#mic-note')!
+  micBtn.addEventListener('click', handlers.onMic)
+  statusEl = app.querySelector('#status')!
+  heardEl = app.querySelector('#heard')!
+
+  const input = app.querySelector<HTMLInputElement>('#say-input')!
+  app.querySelector<HTMLFormElement>('#say')!.addEventListener('submit', e => {
+    e.preventDefault()
+    handlers.onSubmit(input.value)
+    input.value = ''
+  })
+  app.querySelector('#btn-tap')!.addEventListener('click', handlers.onTap)
+  app.querySelector('#btn-double')!.addEventListener('click', handlers.onDoubleTap)
+  app.querySelector('#btn-reset')!.addEventListener('click', handlers.onReset)
+  injectStyles()
+}
+
+export function setStatus(text: string, kind: 'ok' | 'warn' = 'ok') {
+  if (!statusEl) return
+  statusEl.textContent = text
+  statusEl.className = `status status-${kind}`
+}
+
+export function setMic(listening: boolean, note: string, disabled = false) {
+  if (!micBtn) return
+  micBtn.textContent = listening ? '마이크 듣기 중지' : '마이크 듣기 시작'
+  micBtn.classList.toggle('on', listening)
+  micBtn.disabled = disabled
+  micNoteEl.textContent = note
+}
+
+export function renderPreview(view: HudView, state: HudState) {
+  if (!topEl) return
+  topEl.textContent = view.top
+  midEl.textContent = view.mid
+  // 답변을 한 줄씩 그리고, 호감도가 가장 높은 줄만 진하게 표시한다.
+  bottomEl.replaceChildren(
+    ...view.bottom.split('\n').map((line, i) => {
+      const el = document.createElement('div')
+      el.textContent = line
+      if (i === view.best) el.className = 'best'
+      return el
+    }),
+  )
+  hudHeardEl.textContent = view.heard
+  const r = state.result
+  const source = !r
+    ? ''
+    : r.source === 'llm'
+      ? `LLM · 앞 대화 ${r.contextTurns}개 반영`
+      : '룰 폴백 · 문맥 미반영 (AI 연결 필요)'
+  heardEl.textContent = state.utterance ? `들은 말: ${state.utterance}${source ? ` · ${source}` : ''}` : ''
+}
+
+function injectStyles() {
+  const css = `
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: #232323; color: #E5E5E5;
+      font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Helvetica Neue', system-ui, sans-serif;
+      touch-action: manipulation; -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+    #app { display: flex; min-height: 100%; }
+    .panel { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 640px;
+      margin: 0 auto; padding: 24px; box-sizing: border-box; }
+    header { display: flex; align-items: center; justify-content: space-between; }
+    h1 { font-size: 18px; font-weight: 600; margin: 0; }
+    .status { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #3E3E3E; color: #A7A7A7; }
+    .status-ok { color: #3CFA44; border-color: #3CFA44; }
+    .status-warn { color: #FFB020; border-color: #FFB020; }
+    .hud { position: relative; width: 576px; max-width: 100%; aspect-ratio: 2 / 1; align-self: center;
+      background: #000; border: 1px solid #3E3E3E; border-radius: 8px; overflow: hidden;
+      color: #3CFA44; container-type: inline-size; }
+    /* 글자 크기를 HUD 폭에 비례시켜 창이 좁아도 영역이 겹치지 않게 한다 (576px 기준 22px = 3.82cqw). */
+    .zone { position: absolute; left: 0; right: 0; padding: 0.7cqw 1.4cqw; box-sizing: border-box;
+      white-space: pre-wrap; overflow: hidden; font-size: 3.82cqw; line-height: 1.25; }
+    /* 상대 말만 가장 진하게, 나머지 세 줄은 신호 줄과 같은 크기·진하기(작고 흐리게). */
+    .zone { font-size: 3.3cqw; font-weight: 400; opacity: 0.55; }
+    .zone-heard { top: 0; height: 13.9%; display: flex; align-items: center; white-space: nowrap;
+      border-bottom: 1px dashed #1f5a22; opacity: 1; font-weight: 800; font-size: 4.3cqw; }
+    .zone-top { top: 15.3%; height: 20.8%; }
+    .zone-mid { top: 36.8%; height: 13.2%; display: flex; align-items: center; }
+    .zone-bottom { top: 50.7%; height: 35.4%; opacity: 1; }
+    .zone-bottom > div { opacity: 0.55; }
+    .zone-bottom > div.best { opacity: 1; font-weight: 800; }
+    .heard { min-height: 20px; font-size: 13px; color: #A7A7A7; }
+    form { display: flex; gap: 8px; }
+    input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #3E3E3E;
+      background: #2E2E2E; color: #E5E5E5; font-size: 16px; }
+    button { padding: 10px 14px; border-radius: 8px; border: 1px solid #3E3E3E; background: #2E2E2E;
+      color: #E5E5E5; font-size: 14px; cursor: pointer; }
+    button:hover { border-color: #7B7B7B; }
+    .mic { display: flex; align-items: center; gap: 10px; }
+    .mic button.on { color: #3CFA44; border-color: #3CFA44; }
+    .mic button:disabled { opacity: 0.5; cursor: default; }
+    .mic-note { font-size: 13px; color: #A7A7A7; }
+    .buttons { display: flex; gap: 8px; }
+    .buttons button { flex: 1; }
+  `
+  const style = document.createElement('style')
+  style.textContent = css
+  document.head.appendChild(style)
+}
