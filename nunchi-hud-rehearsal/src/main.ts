@@ -27,9 +27,21 @@ const controller = createController({
   render: (view: HudView, state: HudState) => {
     renderPreview(view, state)
     glasses?.render(view)
+    // AI를 켰는데 응답이 없어 룰로 해석했으면(게이트웨이 접속 불가·시간 초과) 상태 표시도 사실대로 바꾼다.
+    if (LLM_ON && state.result) {
+      const ok = state.result.source === 'llm'
+      setStatus(ok ? '안경 연결됨 · LLM' : 'AI 응답 없음 · 룰로 해석', ok ? 'ok' : 'warn')
+    }
     console.log(
       'NUNCHI_RENDER ' +
-        JSON.stringify({ mode: state.mode, notice: state.notice, utterance: state.utterance, ...view }),
+        JSON.stringify({
+          mode: state.mode,
+          notice: state.notice,
+          utterance: state.utterance,
+          source: state.result?.source ?? null,
+          ruleId: state.result?.ruleId ?? null,
+          ...view,
+        }),
     )
   },
 })
@@ -62,7 +74,9 @@ function paintDiag() {
   const text = phoneDiagText(d)
   setDiag(text)
   try {
-    if (d.open === 'off' && !d.error && !d.modelError) localStorage.removeItem(LAST_DIAG_KEY) // 정상으로 끔
+    // 웹 음성(브라우저·G2 Simulator 맥 마이크)은 모델을 읽지 않아 페이지가 죽을 일이 없으므로 남기지 않는다.
+    const webSpeech = d.source === 'web' || d.source === 'mac'
+    if (webSpeech || (d.open === 'off' && !d.error && !d.modelError)) localStorage.removeItem(LAST_DIAG_KEY) // 정상으로 끔
     else localStorage.setItem(LAST_DIAG_KEY, text)
   } catch {
     // 무시: 진단 보조 기능
@@ -103,7 +117,7 @@ async function startGlasses(b: EvenAppBridge) {
   glasses = await createGlassesPage(b, buildView(controller.state), hudDiagLine(diag.value))
   // 폰 마이크(SDK)는 시작 페이지 없이도 되므로 브리지만 있으면 붙이고, 오디오를 받으려고 구독도 항상 한다.
   mic.attachBridge(b, glasses !== null)
-  setMicSourceVisible(true, glasses !== null)
+  setMicSourceVisible(true, glasses !== null, mic.simSpeech, mic.prefer)
 
   let cleanedUp = false
   const fresh = createDebouncer()
@@ -112,7 +126,8 @@ async function startGlasses(b: EvenAppBridge) {
     const action = toGlassesAction(event)
     if (action === 'none' || !fresh(action)) return
     console.log('NUNCHI_INPUT ' + action)
-    if (action === 'next') void controller.tap()
+    if (action === 'resume') void mic.recover()
+    else if (action === 'next') void controller.tap()
     else if (action === 'mode') void controller.toggleMode()
     else if (action === 'reset') newConversation()
     else if (action === 'mic') void mic.toggle()
@@ -129,8 +144,9 @@ async function startGlasses(b: EvenAppBridge) {
     unsubscribe()
   }
   window.addEventListener('beforeunload', cleanup)
-  // 폰 잠금·백그라운드 뒤 WebView가 돌아오면 끊긴 마이크를 다시 연다.
+  // 폰 잠금·백그라운드 뒤 WebView가 돌아오면 끊긴 마이크를 다시 연다(안경 쪽 복귀는 위 'resume').
   document.addEventListener('visibilitychange', () => {
+    console.log('NUNCHI_VISIBILITY ' + document.visibilityState)
     if (document.visibilityState === 'visible') void mic.recover()
   })
 

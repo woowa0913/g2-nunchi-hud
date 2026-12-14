@@ -96,4 +96,17 @@ describe('모델 실패와 마이크 상태 구분', () => {
     d.opened(false, 'timeout')
     expect(phoneDiagText(d.value)).toContain('audioControl=응답 없음(6초)')
   })
+
+  it('맥 마이크(G2 Simulator)·웹 음성은 소리·모델 단계 없이 받아쓴 문장 수만 보인다', () => {
+    const d = createDiagStore(() => 0)
+    d.begin('mac')
+    d.opened(true)
+    d.asr(0, true)
+    expect(hudDiagLine(d.value)).toBe('맥O 받아쓰기 문장1')
+    const text = phoneDiagText(d.value)
+    expect(text).toContain('맥 마이크 · G2 Simulator 받아쓰기')
+    expect(text).toContain('받아쓴 문장: 1번')
+    expect(text).not.toContain('audioControl')
+    expect(text).not.toContain('음성 모델')
+  })
 })

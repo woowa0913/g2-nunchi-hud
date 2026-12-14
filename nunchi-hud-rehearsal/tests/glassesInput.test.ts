@@ -16,12 +16,12 @@ describe('안경 입력 → 앱 동작', () => {
     expect(toGlassesAction(ev({ sysEvent: { eventType: OsEventTypeList.DOUBLE_CLICK_EVENT } }))).toBe('exit-confirm')
     expect(toGlassesAction(ev({ textEvent: { eventType: OsEventTypeList.DOUBLE_CLICK_EVENT } }))).toBe('exit-confirm')
   })
-  it('길게 누르기·앱 메뉴 항목 = 마이크 켜기/끄기. 해제·메뉴 열고 닫기는 무시', () => {
+  it('길게 누르기·앱 메뉴 항목 = 마이크 켜기/끄기. 해제·메뉴 열기는 무시, 메뉴에서 돌아오면 resume', () => {
     expect(toGlassesAction(ev({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT } }))).toBe('mic')
     expect(toGlassesAction(ev({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_RELEASE_EVENT } }))).toBe('none')
     expect(toGlassesAction(ev({ menuItemClickEvent: { itemID: 1 } }))).toBe('mic')
     expect(toGlassesAction(ev({ menuItemClickEvent: { itemID: 99 } }))).toBe('none')
-    expect(toGlassesAction(ev({ sysEvent: { eventType: OsEventTypeList.FOREGROUND_ENTER_EVENT } }))).toBe('none')
+    expect(toGlassesAction(ev({ sysEvent: { eventType: OsEventTypeList.FOREGROUND_ENTER_EVENT } }))).toBe('resume')
     expect(toGlassesAction(ev({ sysEvent: { eventType: OsEventTypeList.FOREGROUND_EXIT_EVENT } }))).toBe('none')
   })
   it('메뉴 라벨은 32바이트 이하, ID는 0이 아니고 겹치지 않는다', () => {

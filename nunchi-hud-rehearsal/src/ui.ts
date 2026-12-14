@@ -2,6 +2,7 @@
 // 시뮬레이터가 안 뜰 때 이 화면이 시연 폴백이 된다.
 
 import { GLASSES_HELP } from './glasses/help'
+import type { MicPrefer } from './asr/route'
 import type { HudState, HudView } from './hud/controller'
 
 export interface UiHandlers {
@@ -9,7 +10,7 @@ export interface UiHandlers {
   onMode: () => void
   onSubmit: (text: string) => void
   onMic: () => void
-  onMicSource: (prefer: 'glasses' | 'phone') => void
+  onMicSource: (prefer: MicPrefer) => void
   onReset: () => void
 }
 
@@ -47,6 +48,7 @@ export function mountUi(handlers: UiHandlers) {
         <button id="btn-mic" type="button">마이크 듣기 시작</button>
         <div id="mic-note" class="mic-note"></div>
         <fieldset id="mic-source" class="mic-source" hidden>
+          <label hidden><input type="radio" name="mic-source" value="mac" /> 맥 마이크(시뮬레이터)</label>
           <label><input type="radio" name="mic-source" value="glasses" checked /> 안경 마이크</label>
           <label><input type="radio" name="mic-source" value="phone" /> 폰 마이크</label>
         </fieldset>
@@ -71,7 +73,7 @@ export function mountUi(handlers: UiHandlers) {
   diagEl = app.querySelector('#mic-diag')!
   micSourceEl.addEventListener('change', e => {
     const value = (e.target as HTMLInputElement).value
-    if (value === 'glasses' || value === 'phone') handlers.onMicSource(value)
+    if (value === 'glasses' || value === 'phone' || value === 'mac') handlers.onMicSource(value)
   })
   statusEl = app.querySelector('#status')!
   heardEl = app.querySelector('#heard')!
@@ -102,13 +104,16 @@ export function setMic(listening: boolean, note: string, disabled = false) {
   micNoteEl.textContent = note
 }
 
-/** Even 앱(브리지 있음)에서만 소리 출처를 고르게 한다. 안경 화면이 없으면 폰 마이크만 */
-export function setMicSourceVisible(visible: boolean, glasses: boolean) {
+/** Even 앱(브리지 있음)에서만 소리 출처를 고르게 한다. 안경 화면이 없으면 폰 마이크만.
+ *  mac = G2 Simulator 로컬 모드에서만 보이는 맥 마이크(받아쓰기 대용). current = 지금 고른 출처 */
+export function setMicSourceVisible(visible: boolean, glasses: boolean, mac = false, current: MicPrefer = 'glasses') {
   if (!micSourceEl) return
   micSourceEl.hidden = !visible
-  const g = micSourceEl.querySelector<HTMLInputElement>('input[value="glasses"]')!
-  g.disabled = !glasses
-  if (!glasses) micSourceEl.querySelector<HTMLInputElement>('input[value="phone"]')!.checked = true
+  const input = (v: MicPrefer) => micSourceEl.querySelector<HTMLInputElement>(`input[value="${v}"]`)!
+  input('mac').parentElement!.hidden = !mac
+  input('glasses').disabled = !glasses
+  const pick: MicPrefer = !glasses && current === 'glasses' ? 'phone' : current
+  input(pick).checked = true
 }
 
 export function setDiag(text: string) {

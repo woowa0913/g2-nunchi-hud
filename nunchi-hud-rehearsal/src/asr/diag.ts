@@ -2,7 +2,7 @@
 // 단계: 마이크 열기 → 소리(PCM) 수신 → 말 덩어리 → 음성 모델 로드 → 받아쓰기 결과/오류.
 // 원음·받아쓴 글자는 담지 않는다(크기·횟수·시간·오류 문장만).
 // 마이크 오류(error)와 모델 오류(modelError)를 따로 둔다: 모델이 실패해 마이크를 닫아도 마이크가 소리를 받았는지는 남아야 해서.
-export type DiagSource = 'glasses' | 'phone' | 'web'
+export type DiagSource = 'glasses' | 'phone' | 'web' | 'mac'
 
 /** 첫 PCM 묶음의 집계값(원음 아님). source는 SDK가 붙인 출처(없으면 null) */
 export interface FirstPcm {
@@ -42,7 +42,9 @@ export const emptyDiag = (): MicDiag => ({
   openResult: null, openedAt: null, firstPcm: null, modelError: null, closedBy: null,
 })
 
-const SOURCE_LABEL: Record<DiagSource, string> = { glasses: '안경', phone: '폰', web: '웹' }
+const SOURCE_LABEL: Record<DiagSource, string> = { glasses: '안경', phone: '폰', web: '웹', mac: '맥' }
+/** 웹 음성(브라우저·G2 Simulator 맥 받아쓰기): 소리·말 덩어리·모델 단계가 없다 */
+const isSpeechApi = (d: MicDiag) => d.source === 'web' || d.source === 'mac'
 
 const kb = (bytes: number) => (bytes < 1024 ? `${bytes}B` : `${Math.round(bytes / 1024)}K`)
 const sec = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`
@@ -75,6 +77,7 @@ export function hudDiagLine(d: MicDiag, now = Date.now()): string {
   const open = d.open === 'on' ? 'O' : d.open === 'fail' ? 'X' : d.open === 'opening' ? '..' : '-'
   const mic = `${src}${open} 소리${kb(d.bytes)}/${d.lastRms}`
   if (d.error) return fitHead(`X ${d.error}`, 42)
+  if (isSpeechApi(d)) return fitHead(`${src}${open} 받아쓰기 문장${d.asrOk}`, 42)
   // 모델 실패여도 마이크 칸(열림·소리)은 남겨서 마이크 문제와 구분한다.
   if (d.model === 'fail') return fitHead(`${mic} 모델X ${shortModelError(d.modelError)}`, 42)
   return fitHead(`${mic} 말${d.segments} 모델${modelCell(d, now)} 글${d.asrOk}/${d.asrEmpty}`, 42)
@@ -91,6 +94,15 @@ const openResultText = (r: MicDiag['openResult']) =>
 /** 폰 화면용 단계 목록. 어디서 멈췄는지 한눈에 보이게 단계마다 한 줄. */
 export function phoneDiagText(d: MicDiag, now = Date.now()): string {
   const mark = (ok: boolean, fail = false) => (fail ? '✗' : ok ? '✓' : '…')
+  if (isSpeechApi(d)) {
+    const who = d.source === 'mac' ? '맥 마이크 · G2 Simulator 받아쓰기' : '브라우저 음성'
+    const out = [
+      `${mark(d.open === 'on', d.open === 'fail')} 1. 마이크 열기 (${who}): ${d.open}`,
+      `${mark(d.asrOk > 0)} 2. 받아쓴 문장: ${d.asrOk}번`,
+    ]
+    if (d.error) out.push(`마이크 오류: ${d.error}`)
+    return out.join('\n')
+  }
   const lines = [
     `${mark(d.open === 'on' || d.openResult === true, d.open === 'fail')} 1. 마이크 열기 (${d.source ? SOURCE_LABEL[d.source] : '-'}): ${d.open} · audioControl=${openResultText(d.openResult)}${d.closedBy === 'model' ? ' · 모델 실패로 닫음' : ''}`,
     `${mark(d.chunks > 0)} 2. 소리 수신: ${d.chunks}번 · ${kb(d.bytes)} · 지금 RMS ${d.lastRms} · 최대 ${d.peakRms}${firstPcmText(d.firstPcm)}`,

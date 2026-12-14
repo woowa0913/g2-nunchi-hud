@@ -1,10 +1,11 @@
 // 마이크 경로 고르기. 순수 함수라 SDK·브라우저 없이 테스트한다.
 // - Even 앱(실기기)·공식 시뮬레이터: 브리지가 있으면 SDK 마이크(audioControl). Even 앱 WebView는 웹 마이크 권한을 주지 않는다.
 //   안경 마이크(g2)가 기본이고, 폰 화면에서 '폰 마이크'를 고르면 SDK 폰 마이크(phone)
-// - G2 Simulator 로컬(맥북) 모드: 브리지가 있어도 맥 마이크 대용(window.__g2simSpeech)이 들어오므로 웹 음성
+// - G2 Simulator 로컬(맥북) 모드: 맥 마이크 대용(window.__g2simSpeech)이 들어온다. 기본 출처 'mac' = 웹 음성(맥 받아쓰기).
+//   폰 화면에서 안경·폰 마이크를 고르면 실기기와 같은 SDK 경로(audioControl → PCM → Whisper)를 시뮬레이터로 시험한다
 // - 일반 브라우저(로컬·Chrome): 웹 음성
 export type MicRoute = 'g2' | 'phone' | 'web' | 'none'
-export type MicPrefer = 'glasses' | 'phone'
+export type MicPrefer = 'glasses' | 'phone' | 'mac'
 
 export interface MicEnv {
   /** 안경 시작 페이지 생성 성공(createStartUpPageContainer). 안경 마이크는 이 뒤에만 열 수 있다 */
@@ -15,16 +16,21 @@ export interface MicEnv {
   simSpeechShim: boolean
   /** SpeechRecognition / webkitSpeechRecognition 존재 */
   webSpeech: boolean
-  /** 폰 화면에서 고른 소리 출처 */
+  /** 폰 화면에서 고른 소리 출처. 'mac'은 G2 Simulator 대용이 있을 때만 뜻이 있다 */
   prefer: MicPrefer
 }
 
 export function chooseMicRoute(env: MicEnv): MicRoute {
-  if (env.simSpeechShim && env.webSpeech) return 'web'
-  if (env.glasses && env.prefer === 'glasses') return 'g2'
+  if (env.prefer === 'mac' && env.simSpeechShim && env.webSpeech) return 'web'
+  if (env.glasses && env.prefer !== 'phone') return 'g2'
   if (env.bridge) return 'phone'
   if (env.webSpeech) return 'web'
   return 'none'
+}
+
+/** 처음 고를 출처: G2 Simulator 대용이 있으면 맥 마이크, 아니면 안경 마이크 */
+export function defaultPrefer(simSpeechShim: boolean): MicPrefer {
+  return simSpeechShim ? 'mac' : 'glasses'
 }
 
 /** 다른 경로로 넘어갈 수 있는가. Even 앱 안에서는 웹 음성으로 넘어가지 않는다(어차피 권한 거부). */

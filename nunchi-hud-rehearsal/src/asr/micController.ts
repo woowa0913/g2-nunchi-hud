@@ -5,7 +5,7 @@ import { createBrowserSpeech } from './browserSpeech'
 import type { DiagStore } from './diag'
 import { createLocalWhisper } from './localWhisper'
 import { createSdkMic, type MicHandlers, type SdkMic } from './sdkMic'
-import { ROUTE_LABEL, chooseMicRoute, fallbackRoute, micFailureText, type MicEnv, type MicPrefer, type MicRoute } from './route'
+import { ROUTE_LABEL, chooseMicRoute, defaultPrefer, fallbackRoute, micFailureText, type MicEnv, type MicPrefer, type MicRoute } from './route'
 
 export interface MicView {
   setMic(listening: boolean, note: string, disabled?: boolean): void
@@ -15,27 +15,38 @@ export function createMicController(speech: { hear(t: string): void; submit(t: s
   const whisper = createLocalWhisper() // 안경·폰 마이크가 모델 하나를 같이 쓴다
   let g2: SdkMic | null = null
   let phone: SdkMic | null = null
-  let prefer: MicPrefer = 'glasses'
+  const simSpeechShim = () => Boolean((globalThis as Record<string, unknown>).__g2simSpeech)
+  let prefer: MicPrefer = defaultPrefer(simSpeechShim())
   let route: MicRoute | null = null
   let reasons: Array<[MicRoute, string]> = []
+  let webStopping = false
 
   const env = (): MicEnv => ({
     glasses: g2 !== null,
     bridge: phone !== null,
-    simSpeechShim: Boolean((globalThis as Record<string, unknown>).__g2simSpeech),
+    simSpeechShim: simSpeechShim(),
     webSpeech: web.supported,
     prefer,
   })
 
   const web = createBrowserSpeech({
     onInterim: t => speech.hear(t),
-    onFinal: t => speech.submit(t),
+    onFinal: t => {
+      diag.asr(0, true) // 웹 음성은 받아쓴 문장 수만 센다(시간은 브라우저·맥이 잰다)
+      speech.submit(t)
+    },
     onState: listening => {
       if (listening) {
-        diag.begin('web')
+        // 웹 음성은 조용하면 스스로 끝나고 다시 열린다. 다시 열릴 때 진단 숫자를 지우지 않는다.
+        const src = env().simSpeechShim ? 'mac' : 'web'
+        if (diag.value.open === 'off' || diag.value.source !== src) diag.begin(src)
         diag.opened(true)
-        view.setMic(true, '브라우저 음성으로 듣는 중… 상대 말이 HUD 맨 위에 나옵니다')
-      } else if (route === 'web') {
+        const who = src === 'mac' ? '맥 마이크(G2 Simulator 받아쓰기)' : '브라우저 음성'
+        view.setMic(true, `${who}로 듣는 중… 상대 말이 HUD 맨 위에 나옵니다`)
+      } else if (route === 'web' || webStopping) {
+        // 사용자가 끄면 stopCurrent가 route를 먼저 비우고, 웹 음성의 end는 나중에(비동기로) 온다.
+        // 그때도 버튼·진단을 꺼야 한다. 오류로 끝난 경우(실패 문장 유지)와 다른 경로로 넘어간 뒤의 늦은 end는 무시한다.
+        webStopping = false
         route = null
         diag.stopped()
         view.setMic(false, '')
@@ -94,14 +105,17 @@ export function createMicController(speech: { hear(t: string): void; submit(t: s
   async function stopCurrent() {
     const r = route
     route = null
-    if (r === 'web') web.stop()
+    if (r === 'web') {
+      webStopping = true
+      web.stop()
+    }
     else await mic(r ?? 'none')?.stop()
   }
 
   function refresh() {
     const r = chooseMicRoute(env())
     if (r === 'none') view.setMic(false, '이 환경에서는 마이크를 쓸 수 없어요 (Chrome 또는 Even 앱에서 열어 주세요)', true)
-    else view.setMic(false, r === 'web' ? '' : `버튼을 누르면 ${r === 'g2' ? 'G2 안경 마이크' : '폰 마이크'}로 듣습니다`, false)
+    else view.setMic(false, `버튼을 누르면 ${r === 'web' && env().simSpeechShim ? '맥 마이크' : ROUTE_LABEL[r]}로 듣습니다`, false)
   }
 
   return {
@@ -114,6 +128,13 @@ export function createMicController(speech: { hear(t: string): void; submit(t: s
     /** 브리지 없이 시작할 때(일반 브라우저) 버튼 상태를 정한다 */
     attachNone() {
       refresh()
+    },
+    get prefer() {
+      return prefer
+    },
+    /** G2 Simulator 로컬 모드(맥 마이크 대용 있음) */
+    get simSpeech() {
+      return simSpeechShim() && web.supported
     },
     get hasBridge() {
       return phone !== null
