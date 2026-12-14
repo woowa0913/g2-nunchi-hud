@@ -42,8 +42,18 @@ export function pcmBytesToInt16(bytes: Uint8Array): Int16Array {
   return out
 }
 
+/** 덩어리 하나의 음량·쉼(화자 구분용 숫자). 정규화 전 원래 크기다 */
+export interface SegmentStats {
+  /** 말소리 프레임만의 RMS(진폭) */
+  voicedRms: number
+  /** 덩어리 최대 진폭 */
+  peak: number
+  /** 앞 덩어리의 말 끝에서 이 덩어리의 말 시작까지(ms, 오디오 길이 기준). 첫 덩어리면 null */
+  gapMs: number | null
+}
+
 export function createSegmenter(
-  onSegment: (pcm: Int16Array) => void,
+  onSegment: (pcm: Int16Array, stats: SegmentStats) => void,
   onSpeechStart: () => void = () => {},
   options: Partial<SegmentOptions> = {},
 ): Segmenter {
@@ -60,6 +70,10 @@ export function createSegmenter(
   let silence = 0
   let floor = o.minRms / o.floorRatio
   let inSpeech = false
+  let voicedSq = 0 // 말소리 프레임 RMS² 합
+  let peak = 0
+  let idleFrames: number | null = null // 앞 덩어리 말 끝 이후 조용한 프레임 수(첫 덩어리 전엔 null)
+  let gapMs: number | null = null
 
   function emit() {
     const keep = voiced >= minVoiced
@@ -70,11 +84,15 @@ export function createSegmenter(
       pcm.set(f, at)
       at += f.length
     }
+    const stats: SegmentStats = { voicedRms: voiced ? Math.sqrt(voicedSq / voiced) : 0, peak, gapMs }
+    if (keep) idleFrames = silence // 다음 덩어리의 쉼은 이 덩어리 끝의 조용한 구간부터 센다
     frames = []
     voiced = 0
+    voicedSq = 0
+    peak = 0
     silence = 0
     inSpeech = false
-    if (keep) onSegment(pcm)
+    if (keep) onSegment(pcm, stats)
   }
 
   function frame(f: Int16Array) {
@@ -85,11 +103,13 @@ export function createSegmenter(
     floor = rms < floor ? rms : floor + (rms - floor) * 0.01
     if (!inSpeech) {
       if (!loud) {
+        if (idleFrames !== null) idleFrames++
         preroll.push(f)
         if (preroll.length > prerollFrames) preroll.shift()
         return
       }
       inSpeech = true
+      gapMs = idleFrames === null ? null : idleFrames * 100
       frames = preroll
       preroll = []
       onSpeechStart()
@@ -97,6 +117,8 @@ export function createSegmenter(
     frames.push(f)
     if (loud) {
       voiced++
+      voicedSq += rms * rms
+      for (let i = 0; i < f.length; i++) peak = Math.max(peak, Math.abs(f[i]))
       silence = 0
     } else silence++
     if (silence >= endFrames || frames.length >= maxFrames) emit()
@@ -124,8 +146,11 @@ export function createSegmenter(
       preroll = []
       pending = new Int16Array(0)
       voiced = 0
+      voicedSq = 0
+      peak = 0
       silence = 0
       inSpeech = false
+      idleFrames = null
     },
   }
 }

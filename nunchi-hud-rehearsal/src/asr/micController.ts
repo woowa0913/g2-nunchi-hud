@@ -2,6 +2,7 @@
 // 마이크를 못 열면 다른 경로를 한 번 더 시도한다. 둘 다 안 되면 경로별 이유를 화면에 그대로 보여 준다.
 import { AudioInputSource, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import { createBrowserSpeech } from './browserSpeech'
+import type { SpeechMeta } from '../hud/speaker'
 import type { DiagStore } from './diag'
 import { createLocalWhisper } from './localWhisper'
 import { createSdkMic, type MicHandlers, type SdkMic } from './sdkMic'
@@ -11,7 +12,7 @@ export interface MicView {
   setMic(listening: boolean, note: string, disabled?: boolean): void
 }
 
-export function createMicController(speech: { hear(t: string): void; submit(t: string): void }, view: MicView, diag: DiagStore) {
+export function createMicController(speech: { hear(t: string): void; submit(t: string, meta?: SpeechMeta): void }, view: MicView, diag: DiagStore) {
   const whisper = createLocalWhisper() // 안경·폰 마이크가 모델 하나를 같이 쓴다
   let g2: SdkMic | null = null
   let phone: SdkMic | null = null
@@ -61,7 +62,7 @@ export function createMicController(speech: { hear(t: string): void; submit(t: s
 
   const handlers = (): MicHandlers => ({
     onInterim: t => speech.hear(t),
-    onFinal: t => speech.submit(t),
+    onFinal: (t, meta) => speech.submit(t, meta),
     onState: (listening, note) => view.setMic(listening, note ?? ''),
     onError: message => void fail(route ?? 'g2', message),
     onFatal: message => {

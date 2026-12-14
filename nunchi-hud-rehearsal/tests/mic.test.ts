@@ -83,6 +83,19 @@ describe('G2 마이크 말 덩어리 자르기', () => {
     expect(segs[0].length).toBe(RATE * (0.3 + 1.5 + 0.8))
   })
 
+  it('덩어리마다 정규화 전 말소리 음량·최대값과 앞 덩어리와의 쉼을 낸다(화자 구분용)', () => {
+    const stats: Array<{ voicedRms: number; peak: number; gapMs: number | null }> = []
+    const s = createSegmenter((_p, st) => stats.push(st))
+    s.push(concat(tone(500, 0), tone(1500, 4000), tone(2000, 0), tone(1200, 400), tone(1000, 0)))
+    expect(stats).toHaveLength(2)
+    expect(Math.round(stats[0].voicedRms)).toBe(2828) // 사인파 RMS = 진폭/√2
+    expect(stats[0].peak).toBe(4000)
+    expect(stats[0].gapMs).toBeNull()
+    expect(Math.round(stats[1].voicedRms)).toBe(283)
+    // 첫 덩어리 말 끝 뒤 조용한 2초(끊는 0.8초 포함)
+    expect(stats[1].gapMs).toBe(2000)
+  })
+
   it('조용하거나 아주 짧은 잡음은 버린다', () => {
     const segs: Int16Array[] = []
     const s = createSegmenter(p => segs.push(p))
