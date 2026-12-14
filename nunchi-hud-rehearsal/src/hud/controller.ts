@@ -117,6 +117,13 @@ export interface HudState {
   heardText?: string
   /** 화자가 애매해 추천을 바꾸지 않았을 때 알림 */
   speakerNote?: string | null
+  /** 데모 모드(맥 스피커 대화) */
+  demo?: boolean
+}
+
+/** 화면에 붙는 모드 표시. 예: [회사], [연애 데모] */
+export function modeTag(state: Pick<HudState, 'mode' | 'demo'>): string {
+  return `[${MODE_LABEL[state.mode]}${state.demo ? ' 데모' : ''}]`
 }
 
 export interface DecodeExtra {
@@ -133,6 +140,11 @@ export interface ControllerDeps {
   decode: (transcript: string, mode: Mode, context: ContextTurn[], extra?: DecodeExtra) => Promise<NuanceResult>
   /** 화자를 정할 때마다(진단 줄 숫자용) */
   onSpeaker?: (decision: SpeakerDecision, text: string) => void
+  /**
+   * 'full'(기본): 추천 일치 → AI → 음량. 'replyOnly': 추천 일치만 내 말, 나머지는 상대(데모 모드 —
+   * 맥 스피커 한 곳에서 두 역할이 나와 음량 차이가 없고, AI가 상대 대사를 내 말로 볼 수 있다)
+   */
+  speakerPolicy?: () => 'full' | 'replyOnly'
   /** 음량 문턱(실기기 보정값, 폰 화면에서 바꿀 수 있어 매번 읽는다). 없으면 기본값 */
   calib?: () => LevelCalib
   setTimer?: (fn: () => void, ms: number) => unknown
@@ -150,16 +162,16 @@ export function buildView(state: HudState): HudView {
     return {
       top: notice,
       mid: mode === 'WORK' ? '회사 눈치 모드' : '연애 눈치 모드',
-      bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mode}\n${GLASSES_HELP.reset}`,
+      bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mic}\n${GLASSES_HELP.back}`,
       best: -1,
       heard,
     }
   }
   if (!result) {
     return {
-      top: state.speakerNote ? joinSignalLine(state.speakerNote, `[${MODE_LABEL[mode]}]`) : `Nunchi HUD · [${MODE_LABEL[mode]}]`,
+      top: state.speakerNote ? joinSignalLine(state.speakerNote, modeTag(state)) : `Nunchi HUD · ${modeTag(state)}`,
       mid: '상대 말을 기다리는 중',
-      bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mode}\n${GLASSES_HELP.reset}`,
+      bottom: `${state.demo ? GLASSES_HELP.demo : GLASSES_HELP.next}\n${GLASSES_HELP.mic}\n${GLASSES_HELP.back}`,
       best: -1,
       heard,
     }
@@ -168,7 +180,7 @@ export function buildView(state: HudState): HudView {
     // 숨은 뜻을 못 찾았을 때는 감정 비율이 의미 없다("신호 불명확 · 확신 100%"처럼 모순돼 보임). 모드만 보인다.
     top: joinSignalLine(
       state.speakerNote ?? result.signal,
-      result.ruleId === 'unclear' || state.speakerNote ? `[${MODE_LABEL[mode]}]` : `[${MODE_LABEL[mode]}] ${result.emotion} ${result.percent}%`,
+      result.ruleId === 'unclear' || state.speakerNote ? modeTag(state) : `${modeTag(state)} ${result.emotion} ${result.percent}%`,
     ),
     mid: result.intent,
     // 착용자가 고른 줄은 앞에 '>'를 붙이고 가장 밝게 한다
@@ -231,9 +243,10 @@ export function createController(deps: ControllerDeps) {
     /** 탭: 예시 문장을 순환 실행한다. 발화의 모드로 맞춘다. */
     async tap() {
       clearNotice()
-      state.demoIndex = (state.demoIndex + 1) % DEMO_UTTERANCES.length
-      const demo = DEMO_UTTERANCES[state.demoIndex]
-      state.mode = demo.mode
+      // 지금 모드의 예시만 돈다(탭으로 모드가 바뀌지 않게)
+      const pool = DEMO_UTTERANCES.filter(d => d.mode === state.mode)
+      state.demoIndex = (state.demoIndex + 1) % pool.length
+      const demo = pool[state.demoIndex]
       state.utterance = demo.text
       state.live = ''
       clearSpeaker()
@@ -241,6 +254,20 @@ export function createController(deps: ControllerDeps) {
       state.history = []
       state.context = []
       await decodeCurrent()
+    },
+    /** 모드 선택 화면에서 고른 모드로 새 대화를 시작한다 */
+    enter(mode: Mode, demo: boolean) {
+      clearNotice()
+      ++seq
+      state.mode = mode
+      state.demo = demo
+      state.history = []
+      state.context = []
+      state.utterance = ''
+      state.live = ''
+      state.result = null
+      clearSpeaker()
+      paint()
     },
     /** 새 대화: 문맥과 화면의 지난 말을 비우고 첫 화면으로 돌아간다. 모드는 그대로 둔다. */
     newConversation() {
@@ -298,7 +325,8 @@ export function createController(deps: ControllerDeps) {
       clearNotice()
       state.live = ''
       const replyMatch = state.result ? matchReply(trimmed, state.result.replies) : null
-      const level = classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
+      const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
+      const level = replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
       const context = state.history.slice(-HISTORY_LIMIT)
       state.history = [...state.history, turn].slice(-(HISTORY_LIMIT + 1))
@@ -306,8 +334,8 @@ export function createController(deps: ControllerDeps) {
       const mine = ++seq
       const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies: state.result?.replies ?? [] })
       if (mine !== seq) return
-      const llm = result.source === 'llm' ? (result.speaker ?? null) : null
-      settle(decideSpeaker({ replyMatch: null, level, llm }), trimmed, turn, result, mine)
+      const llm = result.source === 'llm' && !replyOnly ? (result.speaker ?? null) : null
+      settle(decideSpeaker({ replyMatch: null, level, llm, firstTurn: context.length === 0 }), trimmed, turn, result, mine)
     },
   }
 

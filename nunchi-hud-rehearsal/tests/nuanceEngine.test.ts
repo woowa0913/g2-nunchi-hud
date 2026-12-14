@@ -349,16 +349,20 @@ describe('HUD 컨트롤러', () => {
     }
   })
 
-  it('싱글탭은 데모 4종을 순환한다', async () => {
+  it('탭은 지금 모드의 예시만 돌고 모드를 바꾸지 않는다', async () => {
     const { controller, views } = setup()
     controller.start()
     const signals: string[] = []
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       await controller.tap()
       signals.push(views.at(-1)!.top.split(' · ')[0])
     }
-    expect(signals).toEqual(['완곡한 거절', '반어법 감지', '친구 선 긋기', '정답 있는 질문', '완곡한 거절'])
+    expect(signals).toEqual(['완곡한 거절', '반어법 감지', '완곡한 거절'])
     expect(controller.state.mode).toBe('WORK')
+    controller.enter('LOVE', true)
+    await controller.tap()
+    expect(views.at(-1)!.top).toContain('[연애 데모]')
+    expect(controller.state.mode).toBe('LOVE')
   })
 
   it('모드 전환(안경 위로 밀기)은 회사 ↔ 연애를 바꾸고 알림을 띄웠다가 지운다', async () => {
@@ -399,14 +403,16 @@ describe('HUD 컨트롤러', () => {
     expect(views.at(-1)!.top).not.toContain('완곡한 거절')
   })
 
-  it('첫 화면 안내는 실제 안경 조작(탭·위로·아래로 밀기)과 같고, 두 번 탭은 안내하지 않는다', () => {
+  it('대화 첫 화면 안내: 탭·길게(마이크)·두 번 탭(모드 선택). 밀기로 모드를 바꾼다는 안내는 없다', () => {
     const { controller, views } = setup()
     controller.start()
     const text = Object.values(views.at(-1)!).join('\n')
     expect(text).toContain('탭: 예시 문장')
-    expect(text).toContain('위로 밀기: 회사↔연애')
-    expect(text).toContain('아래로 밀기: 새 대화')
-    expect(text).not.toMatch(/더블|두 번/)
+    expect(text).toContain('길게 누르기: 마이크')
+    expect(text).toContain('두 번 탭: 모드 선택으로')
+    expect(text).not.toMatch(/밀기/)
+    controller.enter('WORK', true)
+    expect(Object.values(views.at(-1)!).join('\n')).toContain('탭: 데모 대화 시작')
   })
 
   it('새 대화(안경 아래로 밀기)는 지난 말·결과·문맥을 비우고 모드는 유지한다', async () => {

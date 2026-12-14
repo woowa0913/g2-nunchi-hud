@@ -1,0 +1,147 @@
+// 화면 흐름(모드 선택 ↔ 대화), 마이크 자동 켜짐, 데모 대화 진행
+import { describe, expect, it } from 'vitest'
+import { createAppFlow, type FlowDeps } from '../src/hud/appFlow'
+import { createController, type HudView } from '../src/hud/controller'
+import { createDemo, DEMO_SCRIPTS } from '../src/hud/demo'
+import { APP_MODES, menuView, moveMenu } from '../src/hud/modes'
+import { decodeByRule } from '../src/services/nuanceEngine'
+
+function setup(opts: { demoOk?: boolean } = {}) {
+  const log: string[] = []
+  const menus: HudView[] = []
+  const mic = {
+    listening: false,
+    toggles: 0,
+    recovers: 0,
+    async toggle() {
+      this.listening = !this.listening
+      this.toggles++
+    },
+    async recover() {
+      this.recovers++
+    },
+  }
+  const demo = { starts: [] as string[], stops: 0, async start(m: string) { this.starts.push(m) }, stop() { this.stops++ } }
+  const controller = createController({ render: () => {}, decode: async (t, m) => decodeByRule(t, m) })
+  let exits = 0
+  const notices: string[] = []
+  const deps: FlowDeps = {
+    controller,
+    mic,
+    demo: demo as FlowDeps['demo'],
+    showMenu: v => menus.push(v),
+    demoAvailable: async () => opts.demoOk ?? true,
+    waitMicReady: async () => {},
+    notice: t => notices.push(t),
+    exitConfirm: () => exits++,
+    log: l => log.push(l),
+  }
+  const flow = createAppFlow(deps)
+  return { flow, mic, demo, controller, menus, notices, log, exits: () => exits }
+}
+
+describe('모드 선택 화면', () => {
+  it('4개 모드, 위/아래로 돌며 고른 줄이 밝다', () => {
+    expect(APP_MODES.map(m => m.label)).toEqual(['회사', '연애', '회사(데모)', '연애(데모)'])
+    expect(moveMenu(0, -1)).toBe(3)
+    expect(moveMenu(3, 1)).toBe(0)
+    for (let i = 0; i < 4; i++) {
+      const v = menuView(i)
+      const lines = v.bottom.split('\n')
+      expect(lines).toHaveLength(3)
+      expect(lines[v.best].startsWith('>')).toBe(true)
+      expect(lines[v.best]).toContain(APP_MODES[i].label)
+    }
+  })
+
+  it('루트에서 두 번 탭 = 종료 확인, 밀기 = 고르기, 탭 = 들어가며 마이크 자동 켜짐', async () => {
+    const { flow, mic, controller, exits } = setup()
+    flow.start()
+    await flow.handle('double')
+    expect(exits()).toBe(1)
+    await flow.handle('down')
+    expect(flow.menuIndex).toBe(1)
+    await flow.handle('tap')
+    expect(flow.screen).toBe('chat')
+    expect(controller.state.mode).toBe('LOVE')
+    expect(mic.listening).toBe(true)
+  })
+})
+
+describe('대화 화면', () => {
+  it('밀기로 모드가 바뀌지 않고, 두 번 탭은 모드 선택으로(마이크 끔), 다시 들어가면 마이크 켬', async () => {
+    const { flow, mic, controller, exits } = setup()
+    flow.start()
+    await flow.handle('tap')
+    await flow.handle('up')
+    await flow.handle('down')
+    expect(controller.state.mode).toBe('WORK')
+    expect(flow.screen).toBe('chat')
+    await flow.handle('double')
+    expect(exits()).toBe(0)
+    expect(flow.screen).toBe('menu')
+    expect(mic.listening).toBe(false)
+    await flow.handle('tap')
+    expect(mic.listening).toBe(true)
+  })
+
+  it('길게 = 마이크 끄기/켜기, 복귀하면 되살리고 꺼져 있었으면 다시 켬', async () => {
+    const { flow, mic } = setup()
+    flow.start()
+    await flow.handle('tap')
+    await flow.handle('mic')
+    expect(mic.listening).toBe(false)
+    await flow.handle('resume')
+    expect(mic.recovers).toBe(1)
+    expect(mic.listening).toBe(true)
+  })
+
+  it('데모 모드: 들어가면 데모 시작, 탭 = 다시 시작, 맥 연결 없으면 안내', async () => {
+    const a = setup()
+    a.flow.start()
+    await a.flow.handle('down')
+    await a.flow.handle('down')
+    await a.flow.handle('tap')
+    expect(a.flow.mode.key).toBe('work-demo')
+    expect(a.demo.starts).toEqual(['WORK'])
+    await a.flow.handle('tap')
+    expect(a.demo.starts).toEqual(['WORK', 'WORK'])
+    await a.flow.handle('double')
+    expect(a.demo.stops).toBeGreaterThan(0)
+
+    const b = setup({ demoOk: false })
+    b.flow.start()
+    await b.flow.handle('up')
+    await b.flow.handle('tap')
+    expect(b.flow.mode.key).toBe('love-demo')
+    expect(b.demo.starts).toEqual([])
+    expect(b.notices[0]).toContain('맥 G2 Simulator 연결 필요')
+  })
+})
+
+describe('데모 대화 진행', () => {
+  it('상대 대사 → 받아쓰기·해석 → 내 역은 화면의 가장 좋은 추천을 읽는다(추천 일치로 내 말 판정)', async () => {
+    const said: Array<[string, string]> = []
+    const controller = createController({ render: () => {}, decode: async (t, m) => decodeByRule(t, m), speakerPolicy: () => 'replyOnly' })
+    controller.enter('WORK', true)
+    const demo = createDemo({
+      // 맥 스피커 → 안경 마이크 → 받아쓰기를 흉내: 말한 문장을 그대로 컨트롤러에 넣는다
+      say: async (role, text) => {
+        said.push([role, text])
+        await controller.submit(text, { dbfs: -30, peakDbfs: -18, gapMs: 1000 })
+        return true
+      },
+      state: () => controller.state,
+      note: () => {},
+      sleep: async () => {},
+      waitMs: 1000,
+    })
+    await demo.start('WORK')
+    const script = DEMO_SCRIPTS.WORK[0]
+    expect(said.filter(([r]) => r === 'other').map(([, t]) => t)).toEqual(script.map(l => l.other))
+    // 첫 상대 대사(검토해 볼게요) → 완곡한 거절 추천 중 가장 좋은 답을 읽음
+    expect(said[1]).toEqual(['me', '천천히 생각해 보세요'])
+    expect(controller.state.history.filter(h => h.who === 'me').length).toBe(script.length)
+    expect(controller.state.history.filter(h => h.who === 'other').length).toBe(script.length)
+  })
+})

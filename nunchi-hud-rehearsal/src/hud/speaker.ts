@@ -107,9 +107,12 @@ export function decideSpeaker(input: {
   replyMatch: { index: number } | null
   level: Speaker | null
   llm?: Speaker | null
+  /** 대화 첫 줄(앞 문맥 없음): LLM은 흐름 근거가 없어 짐작이므로 음량이 분명하면 음량을 따른다 */
+  firstTurn?: boolean
 }): SpeakerDecision {
   if (input.replyMatch) return { speaker: 'me', by: 'reply', replyIndex: input.replyMatch.index }
   const definite = (s: Speaker | null | undefined) => s === 'me' || s === 'other'
+  if (input.firstTurn && definite(input.level)) return { speaker: input.level!, by: 'level' }
   if (input.llm && definite(input.level) && definite(input.llm) && input.llm !== input.level) return { speaker: 'unsure', by: 'conflict' }
   if (input.llm) return { speaker: input.llm, by: 'llm' }
   if (input.level) return { speaker: input.level, by: 'level' }

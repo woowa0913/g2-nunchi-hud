@@ -44,11 +44,14 @@ export function createMicController(speech: { hear(t: string): void; submit(t: s
         diag.opened(true)
         const who = src === 'mac' ? '맥 마이크(G2 Simulator 받아쓰기)' : '브라우저 음성'
         view.setMic(true, `${who}로 듣는 중… 상대 말이 HUD 맨 위에 나옵니다`)
-      } else if (route === 'web' || webStopping) {
+      } else if (route === 'web' || (webStopping && route === null)) {
         // 사용자가 끄면 stopCurrent가 route를 먼저 비우고, 웹 음성의 end는 나중에(비동기로) 온다.
-        // 그때도 버튼·진단을 꺼야 한다. 오류로 끝난 경우(실패 문장 유지)와 다른 경로로 넘어간 뒤의 늦은 end는 무시한다.
+        // 그때도 버튼·진단을 꺼야 한다. 오류로 끝난 경우(실패 문장 유지)와 다른 경로로 넘어간 뒤의 늦은 end는 무시한다
+        // (출처를 바꿔 이미 안경·폰 마이크가 열렸으면 그 경로를 지우지 않는다).
         webStopping = false
         route = null
+      } else if (webStopping) {
+        webStopping = false
         diag.stopped()
         view.setMic(false, '')
       }

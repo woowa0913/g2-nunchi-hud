@@ -1,0 +1,112 @@
+// 화면 흐름: 모드 선택(루트) ↔ 대화. 안경·폰 입력을 화면에 맞는 동작으로 바꾼다.
+// - 모드 선택: 위/아래 = 고르기, 탭 = 들어가기, 두 번 탭 = 앱 종료 확인(shutDownPageContainer(1), Even Hub 규정)
+// - 대화: 들어오면 마이크 자동 켜짐, 탭 = 예시(데모 모드는 데모 대화), 길게 = 마이크 끄기/켜기,
+//   두 번 탭 = 모드 선택으로(마이크·데모 멈춤), 밀기 = 아무 동작 없음(링이 스쳐 모드가 바뀌던 문제)
+// - 복귀(시스템 메뉴·백그라운드에서 돌아옴): 대화 중이면 마이크를 되살리고, 꺼져 있었으면 다시 켠다
+import type { Controller, HudView } from './controller'
+import { APP_MODES, menuView, moveMenu, type AppMode } from './modes'
+
+export type FlowInput = 'tap' | 'up' | 'down' | 'double' | 'mic' | 'resume'
+
+export interface FlowDeps {
+  controller: Pick<Controller, 'enter' | 'tap'>
+  mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
+  demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
+  /** 모드 선택 화면을 안경·폰에 그린다 */
+  showMenu: (view: HudView) => void
+  /** 데모 음성(맥 G2 Simulator)을 쓸 수 있는가 */
+  demoAvailable: () => Promise<boolean>
+  /** 데모 시작 전 마이크·모델 준비를 기다린다 */
+  waitMicReady: () => Promise<void>
+  /** 대화 줄에 안내를 잠깐 보인다 */
+  notice: (text: string) => void
+  exitConfirm: () => void
+  log?: (line: string) => void
+}
+
+export function createAppFlow(deps: FlowDeps) {
+  let screen: 'menu' | 'chat' = 'menu'
+  let index = 0
+  let current: AppMode = APP_MODES[0]
+  let generation = 0
+
+  const log = (s: string) => deps.log?.(s)
+
+  async function micOn() {
+    if (!deps.mic.listening) await deps.mic.toggle()
+  }
+  async function micOff() {
+    if (deps.mic.listening) await deps.mic.toggle()
+  }
+
+  async function startDemo(mine: number) {
+    if (!(await deps.demoAvailable())) {
+      deps.notice('맥 G2 Simulator 연결 필요 (데모 음성)')
+      return
+    }
+    await deps.waitMicReady()
+    if (mine !== generation || screen !== 'chat') return
+    void deps.demo.start(current.mode)
+  }
+
+  async function enter() {
+    current = APP_MODES[index]
+    screen = 'chat'
+    const mine = ++generation
+    log(`NUNCHI_SCREEN chat ${current.key}`)
+    deps.controller.enter(current.mode, current.demo)
+    await micOn()
+    if (current.demo) await startDemo(mine)
+  }
+
+  async function backToMenu() {
+    ++generation
+    deps.demo.stop()
+    screen = 'menu'
+    log('NUNCHI_SCREEN menu')
+    deps.showMenu(menuView(index))
+    await micOff()
+  }
+
+  return {
+    get screen() {
+      return screen
+    },
+    get mode(): AppMode {
+      return current
+    },
+    get menuIndex() {
+      return index
+    },
+    start() {
+      deps.showMenu(menuView(index))
+      log('NUNCHI_SCREEN menu')
+    },
+    async handle(input: FlowInput) {
+      if (screen === 'menu') {
+        if (input === 'up' || input === 'down') {
+          index = moveMenu(index, input === 'up' ? -1 : 1)
+          deps.showMenu(menuView(index))
+        } else if (input === 'tap') await enter()
+        else if (input === 'double') deps.exitConfirm()
+        return
+      }
+      if (input === 'double') return backToMenu()
+      if (input === 'mic') return deps.mic.toggle()
+      if (input === 'resume') {
+        await deps.mic.recover()
+        return micOn()
+      }
+      if (input === 'tap') {
+        if (current.demo) {
+          deps.demo.stop()
+          return startDemo(++generation)
+        }
+        return deps.controller.tap()
+      }
+      // 대화 중 위/아래 밀기는 무시한다
+    },
+  }
+}
+
+export type AppFlow = ReturnType<typeof createAppFlow>
