@@ -140,7 +140,11 @@ export function buildView(state: HudState): HudView {
     }
   }
   return {
-    top: joinSignalLine(result.signal, `[${MODE_LABEL[mode]}] ${result.emotion} ${result.percent}%`),
+    // 숨은 뜻을 못 찾았을 때는 감정 비율이 의미 없다("신호 불명확 · 확신 100%"처럼 모순돼 보임). 모드만 보인다.
+    top: joinSignalLine(
+      result.signal,
+      result.ruleId === 'unclear' ? `[${MODE_LABEL[mode]}]` : `[${MODE_LABEL[mode]}] ${result.emotion} ${result.percent}%`,
+    ),
     mid: result.intent,
     bottom: result.replies.map((g, i) => replyLine(i + 1, g, result.likability[i] ?? 0)).join('\n'),
     best: bestReplyIndex(result.likability),
@@ -221,20 +225,27 @@ export function createController(deps: ControllerDeps) {
       state.mode = state.mode === 'WORK' ? 'LOVE' : 'WORK'
       state.notice = modeNotice(state.mode)
       paint()
+      const mine = ++seq
+      let pending = Boolean(state.utterance)
       noticeTimer = setTimer(() => {
         noticeTimer = null
+        // 새 모드로 다시 해석하는 중이면 알림을 남겨 둔다. 지우면 옛 모드 결과가 새 모드 이름으로 잠깐 보인다.
+        if (pending && mine === seq) return
         state.notice = null
         paint()
       }, NOTICE_MS)
-      const mine = ++seq
-      if (!state.utterance) {
+      if (!pending) {
         state.result = null
         return
       }
       const result = await deps.decode(state.utterance, state.mode, state.context)
+      pending = false
       if (mine !== seq) return
       state.result = result
-      if (!state.notice) paint()
+      if (noticeTimer === null) {
+        state.notice = null // 알림 시간이 이미 지났으면 결과와 함께 지운다
+        paint()
+      }
     },
     /** 말하는 도중의 글자를 대화 줄에만 바로 보여 준다. 디코딩은 문장이 확정되면 한다. */
     hear(text: string) {
