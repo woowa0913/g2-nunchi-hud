@@ -5,6 +5,17 @@
   "version": "1.0.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
-  "permissions": [{"name": "g2-microphone", "desc": "마이크 듣기를 켰을 때만 G2 안경 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리를 밖으로 보내지 않습니다."}],
-  "supported_languages": ["ko"]
+  "permissions": [
+    {
+      "name": "g2-microphone",
+      "desc": "마이크 듣기를 켰을 때만(안경 길게 누르기·메뉴·폰 버튼) G2 안경 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리를 밖으로 보내거나 저장하지 않습니다."
+    },
+    {
+      "name": "phone-microphone",
+      "desc": "폰 화면에서 '폰 마이크'를 고르고 마이크 듣기를 켰을 때만 폰 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리를 밖으로 보내거나 저장하지 않습니다."
+    }
+  ],
+  "supported_languages": [
+    "ko"
+  ]
 }

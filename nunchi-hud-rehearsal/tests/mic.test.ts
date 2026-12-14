@@ -3,23 +3,31 @@ import { decodeByRule } from '../src/services/nuanceEngine'
 import { chooseMicRoute, fallbackRoute, micFailureText } from '../src/asr/route'
 import { RATE, cleanTranscript, createSegmenter, frameRms, normalizeGain, pcmBytesToInt16 } from '../src/asr/segmenter'
 
-const env = (glasses: boolean, simSpeechShim: boolean, webSpeech: boolean) => ({ glasses, simSpeechShim, webSpeech })
+const env = (glasses: boolean, simSpeechShim: boolean, webSpeech: boolean, prefer: 'glasses' | 'phone' = 'glasses', bridge = glasses) =>
+  ({ glasses, bridge, simSpeechShim, webSpeech, prefer })
 
 describe('마이크 경로 고르기', () => {
-  it('Even 앱 실기기(브리지 O, 대용 X): 웹 음성이 있어도 G2 안경 마이크', () => {
+  it('Even 앱 실기기(브리지 O, 대용 X): 웹 음성이 있어도 SDK G2 안경 마이크', () => {
     expect(chooseMicRoute(env(true, false, true))).toBe('g2')
     expect(chooseMicRoute(env(true, false, false))).toBe('g2')
   })
+  it('Even 앱에서 폰 마이크를 고르면 웹 음성 대신 SDK 폰 마이크', () => {
+    expect(chooseMicRoute(env(true, false, true, 'phone'))).toBe('phone')
+    // 안경 화면을 못 만들어도 폰 마이크는 된다(시작 페이지 조건 없음)
+    expect(chooseMicRoute(env(false, false, true, 'glasses', true))).toBe('phone')
+  })
   it('G2 Simulator 로컬 모드(브리지 O, 대용 O): 웹 음성(맥 마이크)', () => {
     expect(chooseMicRoute(env(true, true, true))).toBe('web')
+    expect(chooseMicRoute(env(true, true, true, 'phone'))).toBe('web')
   })
-  it('일반 브라우저: 웹 음성, 없으면 none', () => {
+  it('일반 브라우저(로컬·Chrome): 웹 음성, 없으면 none', () => {
     expect(chooseMicRoute(env(false, false, true))).toBe('web')
     expect(chooseMicRoute(env(false, false, false))).toBe('none')
   })
-  it('실패하면 다른 경로로 한 번 넘어간다', () => {
-    expect(fallbackRoute('g2', env(true, false, true))).toBe('web')
-    expect(fallbackRoute('g2', env(true, false, false))).toBe('none')
+  it('마이크를 못 열면 다른 SDK 출처로 한 번 넘어간다. Even 앱 안에서는 웹 음성으로 가지 않는다', () => {
+    expect(fallbackRoute('g2', env(true, false, true))).toBe('phone')
+    expect(fallbackRoute('phone', env(true, false, true))).toBe('g2')
+    expect(fallbackRoute('phone', env(false, false, true, 'phone', true))).toBe('none')
     expect(fallbackRoute('web', env(true, false, true))).toBe('g2')
     expect(fallbackRoute('web', env(true, true, true))).toBe('none')
     expect(fallbackRoute('web', env(false, false, true))).toBe('none')
@@ -27,10 +35,10 @@ describe('마이크 경로 고르기', () => {
   it('둘 다 실패하면 경로별 이유를 모두 보여 준다', () => {
     const text = micFailureText([
       ['g2', 'G2 안경 마이크를 열지 못했어요'],
-      ['web', '마이크 권한이 거부됐어요'],
+      ['phone', '폰 마이크를 열지 못했어요'],
     ])
     expect(text).toContain('G2 안경 마이크: G2 안경 마이크를 열지 못했어요')
-    expect(text).toContain('폰·브라우저 마이크: 마이크 권한이 거부됐어요')
+    expect(text).toContain('폰 마이크: 폰 마이크를 열지 못했어요')
     expect(micFailureText([])).toContain('입력창')
   })
 })

@@ -1,11 +1,11 @@
 import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
-import { createG2Mic } from './asr/g2Mic'
+import { createDiagStore, hudDiagLine, phoneDiagText } from './asr/diag'
 import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
 import { createGlassesPage } from './glasses/render'
 import { buildView, createController, type HudState, type HudView } from './hud/controller'
 import { decodeNuance } from './services/nuanceEngine'
-import { mountUi, renderPreview, setMic, setStatus } from './ui'
+import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
 
 const LLM_API_KEY = (import.meta.env.VITE_LLM_API_KEY as string | undefined) || undefined
 // 사내 LLM 게이트웨이(OpenAI 호환)는 개발 서버 프록시(/llm)로 부른다. 키는 프록시가 붙이므로 브라우저에 실리지 않는다.
@@ -33,11 +33,42 @@ const controller = createController({
   },
 })
 
-// 말 → 대화 줄(실시간) → 문장 확정 시 디코딩. 경로(G2 안경 마이크 / 웹 음성)는 micController가 고른다.
+// 말 → 대화 줄(실시간) → 문장 확정 시 디코딩. 경로(G2 안경 마이크 / SDK 폰 마이크 / 웹 음성)는 micController가 고른다.
+const diag = createDiagStore()
 const mic = createMicController(
   { hear: t => controller.hear(t), submit: t => void controller.submit(t) },
   { setMic },
+  diag,
 )
+
+// 진단은 오디오마다 바뀌므로 1초에 한 번만 그린다(안경 BLE 큐를 막지 않게).
+// WebView가 모델을 읽다 메모리 부족으로 죽으면 페이지가 새로 뜬다. 그래서 마지막 진단을 남겨 두고 다음 실행 때 보여 준다.
+const LAST_DIAG_KEY = 'nunchi.lastMicDiag'
+let lastDiag = ''
+try {
+  lastDiag = localStorage.getItem(LAST_DIAG_KEY) ?? ''
+} catch {
+  // 저장소를 못 쓰는 환경이면 지난 진단 없이 시작한다
+}
+function paintDiag() {
+  const d = diag.value
+  glasses?.renderDiag(hudDiagLine(d))
+  const idle = d.open === 'off' && !d.error && d.chunks === 0
+  if (idle) {
+    if (lastDiag) setDiag(`지난 실행의 마지막 진단(마이크를 켠 채 앱이 다시 시작됨):\n${lastDiag}`)
+    return
+  }
+  const text = phoneDiagText(d)
+  setDiag(text)
+  try {
+    if (d.open === 'off' && !d.error) localStorage.removeItem(LAST_DIAG_KEY) // 정상으로 끔
+    else localStorage.setItem(LAST_DIAG_KEY, text)
+  } catch {
+    // 무시: 진단 보조 기능
+  }
+}
+setInterval(paintDiag, 1000)
+diag.subscribe(() => queueMicrotask(paintDiag))
 
 function newConversation() {
   controller.newConversation()
@@ -50,6 +81,7 @@ mountUi({
   onSubmit: text => void controller.submit(text),
   onReset: newConversation,
   onMic: () => void mic.toggle(),
+  onMicSource: prefer => void mic.setPrefer(prefer),
 })
 controller.start()
 
@@ -67,26 +99,27 @@ async function connectBridge(timeoutMs: number): Promise<EvenAppBridge | null> {
 }
 
 async function startGlasses(b: EvenAppBridge) {
-  glasses = await createGlassesPage(b, buildView(controller.state))
-  if (!glasses) {
-    // 안경·시뮬레이터 없이 일반 브라우저로 열면 여기로 온다. 미리보기 화면은 그대로 동작한다.
-    setStatus('브라우저 미리보기', 'warn')
-    mic.attachNone()
-    return
-  }
-  glasses.render(buildView(controller.state))
-  mic.attachGlasses(createG2Mic(b, mic.g2Handlers()))
+  glasses = await createGlassesPage(b, buildView(controller.state), hudDiagLine(diag.value))
+  // 폰 마이크(SDK)는 시작 페이지 없이도 되므로 브리지만 있으면 붙이고, 오디오를 받으려고 구독도 항상 한다.
+  mic.attachBridge(b, glasses !== null)
+  setMicSourceVisible(true, glasses !== null)
 
   let cleanedUp = false
   const fresh = createDebouncer()
   const unsubscribe = b.onEvenHubEvent(event => {
-    if (event.audioEvent) mic.receive(event)
+    if (event.audioEvent) return mic.receive(event)
     const action = toGlassesAction(event)
     if (action === 'none' || !fresh(action)) return
+    console.log('NUNCHI_INPUT ' + action)
     if (action === 'next') void controller.tap()
     else if (action === 'mode') void controller.toggleMode()
     else if (action === 'reset') newConversation()
-    else cleanup()
+    else if (action === 'mic') void mic.toggle()
+    // 루트 페이지 두 번 누르기 = 시스템 종료 확인 창(심사 필수). 사용자가 확인하면 SYSTEM_EXIT_EVENT가 온다.
+    else if (action === 'exit-confirm') {
+      console.log('NUNCHI_EXIT_CONFIRM')
+      void b.shutDownPageContainer(1).catch(err => console.warn('shutDownPageContainer 실패:', err))
+    } else cleanup()
   })
   function cleanup() {
     if (cleanedUp) return
@@ -95,6 +128,16 @@ async function startGlasses(b: EvenAppBridge) {
     unsubscribe()
   }
   window.addEventListener('beforeunload', cleanup)
+  // 폰 잠금·백그라운드 뒤 WebView가 돌아오면 끊긴 마이크를 다시 연다.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void mic.recover()
+  })
+
+  if (!glasses) {
+    setStatus('안경 화면을 만들지 못함 · 폰 미리보기', 'warn')
+    return
+  }
+  glasses.render(buildView(controller.state))
   setStatus(LLM_ON ? '안경 연결됨 · LLM' : '안경 연결됨 · 룰 폴백', 'ok')
 }
 
