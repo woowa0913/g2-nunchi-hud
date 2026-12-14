@@ -5,7 +5,7 @@
 // 앱 메뉴(탭 후 길게)는 menuItemClickEvent로 온다. 컨테이너와 무관하다.
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
 
-export type GlassesAction = 'next' | 'mode' | 'reset' | 'mic' | 'exit-confirm' | 'exit' | 'none'
+export type GlassesAction = 'next' | 'mode' | 'reset' | 'mic' | 'exit-confirm' | 'exit' | 'resume' | 'none'
 
 /** 안경 앱 메뉴 항목. 라벨은 32바이트(UTF-8) 이하 */
 export const MENU_ITEMS = [{ itemID: 1, itemName: '마이크 켜기/끄기', action: 'mic' }] as const
@@ -30,11 +30,13 @@ export function toGlassesAction(event: EvenHubEvent): GlassesAction {
       return 'exit-confirm'
     case OsEventTypeList.LONG_PRESS_EVENT:
       return 'mic' // 메뉴와 같은 동작의 지름길. 실기기에서 OS가 가져가도 메뉴로 할 수 있다
+    case OsEventTypeList.FOREGROUND_ENTER_EVENT:
+      return 'resume' // 시스템 메뉴·다른 화면에서 돌아옴 → 듣던 마이크를 되살린다(동작은 바꾸지 않음)
     case OsEventTypeList.SYSTEM_EXIT_EVENT:
     case OsEventTypeList.ABNORMAL_EXIT_EVENT:
       return 'exit'
     default:
-      return 'none' // 길게 누름 해제·포그라운드 진입/이탈(메뉴 열고 닫기)·IMU 등
+      return 'none' // 길게 누름 해제·포그라운드 이탈(메뉴 열기)·IMU 등
   }
 }
 

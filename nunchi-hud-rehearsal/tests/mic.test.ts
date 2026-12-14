@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { decodeByRule } from '../src/services/nuanceEngine'
-import { chooseMicRoute, fallbackRoute, micFailureText } from '../src/asr/route'
+import { chooseMicRoute, defaultPrefer, fallbackRoute, micFailureText } from '../src/asr/route'
 import { RATE, cleanTranscript, createSegmenter, frameRms, normalizeGain, pcmBytesToInt16 } from '../src/asr/segmenter'
 
-const env = (glasses: boolean, simSpeechShim: boolean, webSpeech: boolean, prefer: 'glasses' | 'phone' = 'glasses', bridge = glasses) =>
+const env = (glasses: boolean, simSpeechShim: boolean, webSpeech: boolean, prefer: 'glasses' | 'phone' | 'mac' = 'glasses', bridge = glasses) =>
   ({ glasses, bridge, simSpeechShim, webSpeech, prefer })
 
 describe('마이크 경로 고르기', () => {
@@ -16,9 +16,15 @@ describe('마이크 경로 고르기', () => {
     // 안경 화면을 못 만들어도 폰 마이크는 된다(시작 페이지 조건 없음)
     expect(chooseMicRoute(env(false, false, true, 'glasses', true))).toBe('phone')
   })
-  it('G2 Simulator 로컬 모드(브리지 O, 대용 O): 웹 음성(맥 마이크)', () => {
-    expect(chooseMicRoute(env(true, true, true))).toBe('web')
-    expect(chooseMicRoute(env(true, true, true, 'phone'))).toBe('web')
+  it('G2 Simulator 로컬 모드(브리지 O, 대용 O): 기본은 맥 마이크(웹 음성), 안경·폰을 고르면 SDK 경로', () => {
+    expect(defaultPrefer(true)).toBe('mac')
+    expect(defaultPrefer(false)).toBe('glasses')
+    expect(chooseMicRoute(env(true, true, true, 'mac'))).toBe('web')
+    expect(chooseMicRoute(env(true, true, true, 'glasses'))).toBe('g2')
+    expect(chooseMicRoute(env(true, true, true, 'phone'))).toBe('phone')
+  })
+  it("대용이 없는데 'mac'이면(있을 수 없는 조합) 안경 마이크로 간다", () => {
+    expect(chooseMicRoute(env(true, false, true, 'mac'))).toBe('g2')
   })
   it('일반 브라우저(로컬·Chrome): 웹 음성, 없으면 none', () => {
     expect(chooseMicRoute(env(false, false, true))).toBe('web')

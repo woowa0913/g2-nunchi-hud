@@ -374,6 +374,31 @@ describe('HUD 컨트롤러', () => {
     expect(controller.state.mode).toBe('WORK')
   })
 
+  it('모드를 바꾸고 다시 해석이 늦으면 알림을 유지한다(옛 모드 결과를 새 모드 이름으로 보이지 않음)', async () => {
+    const views: HudView[] = []
+    const timers: Array<() => void> = []
+    let release: () => void = () => {}
+    const controller = createController({
+      render: view => views.push(view),
+      decode: async (t, m) => {
+        if (m === 'LOVE') await new Promise<void>(r => (release = r)) // 느린 AI 응답 흉내
+        return decodeByRule(t, m)
+      },
+      setTimer: fn => timers.push(fn),
+      clearTimer: () => {},
+    })
+    await controller.submit('아, 네… 한번 생각해 볼게요.')
+    expect(views.at(-1)!.top).toContain('완곡한 거절 · [회사]')
+    const toggled = controller.toggleMode()
+    timers.at(-1)!() // 알림 2초가 먼저 지남
+    expect(views.at(-1)!.top).toBe('모드: 연애')
+    expect(views.some(v => v.top.includes('완곡한 거절 · [연애]'))).toBe(false)
+    release()
+    await toggled
+    expect(views.at(-1)!.top).toContain('[연애]')
+    expect(views.at(-1)!.top).not.toContain('완곡한 거절')
+  })
+
   it('첫 화면 안내는 실제 안경 조작(탭·위로·아래로 밀기)과 같고, 두 번 탭은 안내하지 않는다', () => {
     const { controller, views } = setup()
     controller.start()
@@ -498,5 +523,13 @@ describe('HUD 컨트롤러', () => {
     const view = buildView({ mode: 'LOVE', utterance: 'x', live: '', history: [], context: [], result, notice: null, demoIndex: 0 })
     expect(view.top).toBe('친구 선 긋기 · [연애] 부정 45%')
     expect(view.bottom.split('\n')[view.best]).toBe('3. 천천히 알아가도 될까요? (호감도 15% 상승)')
+  })
+
+  it('숨은 뜻을 못 찾으면 감정 비율 없이 모드만 보인다(신호 불명확 · 확신 100% 모순 방지)', () => {
+    const result = decodeByRule('괜찮아요. 신경 쓰지 마세요.', 'WORK')
+    expect(result.ruleId).toBe('unclear')
+    const view = buildView({ mode: 'WORK', utterance: 'x', live: '', history: [], context: [], result, notice: null, demoIndex: 0 })
+    expect(view.top).not.toMatch(/%/)
+    expect(view.top).toContain('[회사]')
   })
 })
