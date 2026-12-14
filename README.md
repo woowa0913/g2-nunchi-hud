@@ -48,13 +48,17 @@ nunchi-hud-rehearsal/    ★ 실제로 돌아가는 G2 앱 (Vite + TypeScript + 
 cd nunchi-hud-rehearsal
 npm ci
 npm run model            # Whisper base Q5_1(60MB, MIT)을 public/voice/에 받고 SHA-256 확인. G2 마이크 받아쓰기에 필요
+                         # (npm run dev·build 앞에서도 자동 실행. 모델이 없으면 개발 서버는 /voice/*.bin에 404, 빌드는 실패)
 npm test                 # 단위 테스트
 npm run dev              # http://localhost:5173 (브라우저 미리보기)
 npm run simulate         # 다른 터미널: 공식 evenhub-simulator로 안경 화면
 npm run e2e              # 시뮬레이터 자동 검증 16개(룰 폴백, 길게 누르기·앱 메뉴·두 번 탭 종료 포함) + e2e-shots/에 안경 스크린샷. E2E_LLM=1이면 .env의 LLM 사용
 ```
 
-- G2 Simulator 런처(`~/orca/projects/g2-simulator`)에서는 앱 목록의 **눈치 HUD**를 고르고 실행
+- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.6.0 이상)에서는 앱 목록의 **눈치 HUD**를 고르고 실행.
+  런처가 캐시에 `public/voice`를 복사하고 `npm run model`로 확인한다(apps.json `copyFromWorktree`·`prepare`)
+- 폰은 모델을 받은 뒤 형식(HTML 아님)·크기 59,707,625B·SHA-256을 확인하고 쓴다. 실패하면 진단에 원인이 그대로 나오고,
+  실패한 받아쓰기 워커는 버리고 다음 시도에 새로 만든다. SDK 오디오 이벤트 로그(PCM 원음)는 `src/bridgePrivacy.ts`가 막는다
 - 안경 조작: **탭** = 예시 문장 4종 순환, **위로 밀기** = 회사 ↔ 연애, **아래로 밀기** = 새 대화(지난 말·문맥 비움),
   **길게 누르기** 또는 **탭 후 길게(앱 메뉴 → 마이크 켜기/끄기)** = 마이크, **두 번 탭** = 시스템 종료 확인 창(`shutDownPageContainer(1)`, 심사 필수).
   폰 화면 버튼도 같은 이름과 안경 조작을 함께 적어 둡니다.

@@ -10,6 +10,8 @@ const LOAD_TIMEOUT_MS = 90_000
 const RUN_TIMEOUT_MS = 60_000
 const MAX_QUEUE = 2
 
+const defaultWorker = () => new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' })
+
 export interface LocalWhisper {
   /** 모델을 미리 읽는다. 실패하면 이유 문장으로 reject */
   warmUp(): Promise<void>
@@ -17,22 +19,28 @@ export interface LocalWhisper {
   transcribe(pcm: Int16Array): Promise<string>
   /** 처리 대기 중인 덩어리 수(진행 중 포함) */
   readonly busy: number
+  /** 이 실행에서 처음 실패한 이유(재시도해도 지우지 않는다: 뒤 오류는 앞 실패의 결과일 수 있어서) */
+  readonly firstFailure: string | null
+  /** 모델 로딩 실패 횟수 */
+  readonly failures: number
   dispose(): void
 }
 
-export function createLocalWhisper(): LocalWhisper {
+export function createLocalWhisper(makeWorker: () => Worker = defaultWorker, loadTimeoutMs = LOAD_TIMEOUT_MS): LocalWhisper {
   let worker: Worker | null = null
   let warm: Promise<void> | null = null
   let nextId = 0
   const waiting = new Map<number, (text: string) => void>()
   const queue: Array<{ pcm: Int16Array; done: (t: string) => void }> = []
   let running = false
+  let firstFailure: string | null = null
+  let failures = 0
 
   const local = (p: string) => new URL(p, location.href).href
 
   function ensureWorker(): Worker {
     if (worker) return worker
-    const w = new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' })
+    const w = makeWorker()
     w.onmessage = ({ data }) => {
       if (data?.type === 'text') {
         if (data.error) console.warn('[whisper] 받아쓰기 실패:', data.error)
@@ -44,30 +52,55 @@ export function createLocalWhisper(): LocalWhisper {
     return w
   }
 
+  /** 실패·시간 초과한 워커는 버린다. 다음 warmUp은 새 워커로 시작한다(실패한 런타임 재사용 금지). */
+  function discardWorker(w: Worker) {
+    if (worker !== w) return
+    w.terminate()
+    worker = null
+    for (const done of waiting.values()) done('')
+    waiting.clear()
+  }
+
   function warmUp(): Promise<void> {
     warm ??= new Promise<void>((resolve, reject) => {
       const w = ensureWorker()
-      const timer = setTimeout(() => fail('음성 모델을 불러오는 데 너무 오래 걸려요'), LOAD_TIMEOUT_MS)
+      const timer = setTimeout(() => fail('음성 모델을 불러오는 데 너무 오래 걸려요'), loadTimeoutMs)
+      let settled = false
       function fail(msg: string) {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         w.removeEventListener('message', onMsg)
+        failures++
+        firstFailure ??= msg
+        console.warn(`[whisper] 모델 로딩 실패 ${failures}회: ${msg}${firstFailure !== msg ? ` (최초 원인: ${firstFailure})` : ''}`)
+        discardWorker(w)
         warm = null
         reject(new Error(msg))
       }
       function onMsg({ data }: MessageEvent) {
         if (data?.type === 'ready') {
+          if (settled) return
+          settled = true
           clearTimeout(timer)
           w.removeEventListener('message', onMsg)
+          console.info('[whisper] 모델 준비 완료')
           resolve()
         } else if (data?.type === 'error') {
-          console.warn('[whisper] 모델 로딩 실패:', data.message)
-          // 실기기 진단용으로 원인 문장을 붙인다(파일 없음·메모리 부족·WASM 실패를 구분하려고).
-          fail(`음성 모델을 불러오지 못했어요: ${String(data.message ?? '').slice(0, 120)}`)
+          // 실기기 진단용으로 원인 문장을 붙인다(파일 없음·HTML·손상·WASM 실패를 구분하려고).
+          fail(`음성 모델을 불러오지 못했어요: ${String(data.message ?? '').slice(0, 160)}`)
         }
       }
       w.addEventListener('message', onMsg)
       w.onerror = e => {
-        console.warn('[whisper] worker error:', e.message)
+        e.preventDefault?.()
+        if (settled) {
+          // 준비된 뒤에 워커가 죽음(메모리 부족 등) → 버리고 다음 덩어리 때 새로 읽는다
+          console.warn('[whisper] 워커 오류, 다시 시작:', e.message)
+          if (worker === w) warm = null
+          discardWorker(w)
+          return
+        }
         fail(`이 기기에서 음성 받아쓰기(WebAssembly)를 시작하지 못했어요${e.message ? `: ${e.message.slice(0, 120)}` : ''}`)
       }
       w.postMessage({ type: 'init', api: local(api), js: local(js), wasm: local(wasm), model: local(MODEL_PATH) })
@@ -119,6 +152,12 @@ export function createLocalWhisper(): LocalWhisper {
     },
     get busy() {
       return queue.length + (running ? 1 : 0)
+    },
+    get firstFailure() {
+      return firstFailure
+    },
+    get failures() {
+      return failures
     },
     dispose() {
       worker?.terminate()
