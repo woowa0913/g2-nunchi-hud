@@ -1,6 +1,8 @@
-// HUD 상태 관리: 탭 데모 순환, 더블클릭 모드 전환, 텍스트 입력 디코딩.
+// HUD 상태 관리: 탭 예시 순환, 위로 밀기 모드 전환, 아래로 밀기 새 대화, 텍스트·음성 입력 디코딩.
+// 두 번 탭은 실기기에서 Even 시스템의 '뒤로'라 쓰지 않는다.
 // 화면 출력(render)과 디코딩(decode)을 주입받아 SDK 없이도 테스트할 수 있다.
 
+import { GLASSES_HELP } from '../glasses/help'
 import { MODE_LABEL, type Mode, type NuanceResult } from '../services/nuanceEngine'
 
 export interface HudView {
@@ -29,7 +31,7 @@ export const DEMO_UTTERANCES: DemoUtterance[] = [
   { mode: 'LOVE', text: '나 뭐 달라진 거 없어?' },
 ]
 
-/** 더블탭 직후 2초간 보여 주는 모드 알림 */
+/** 모드를 바꾼 직후 2초간 보여 주는 알림 */
 export function modeNotice(mode: Mode): string {
   return `모드: ${MODE_LABEL[mode]}`
 }
@@ -123,7 +125,7 @@ export function buildView(state: HudState): HudView {
     return {
       top: notice,
       mid: mode === 'WORK' ? '회사 눈치 모드' : '연애 눈치 모드',
-      bottom: '탭하면 데모 발화',
+      bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mode}\n${GLASSES_HELP.reset}`,
       best: -1,
       heard,
     }
@@ -131,8 +133,8 @@ export function buildView(state: HudState): HudView {
   if (!result) {
     return {
       top: `Nunchi HUD · [${MODE_LABEL[mode]}]`,
-      mid: '탭: 데모 발화',
-      bottom: '더블탭: 회사 ↔ 연애',
+      mid: '상대 말을 기다리는 중',
+      bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mode}\n${GLASSES_HELP.reset}`,
       best: -1,
       heard,
     }
@@ -189,7 +191,7 @@ export function createController(deps: ControllerDeps) {
     start() {
       paint()
     },
-    /** 싱글탭: 백업 데모 발화를 순환 실행한다. 발화의 모드로 맞춘다. */
+    /** 탭: 예시 문장을 순환 실행한다. 발화의 모드로 맞춘다. */
     async tap() {
       clearNotice()
       state.demoIndex = (state.demoIndex + 1) % DEMO_UTTERANCES.length
@@ -202,8 +204,19 @@ export function createController(deps: ControllerDeps) {
       state.context = []
       await decodeCurrent()
     },
-    /** 더블클릭: 회사 ↔ 연애 전환, 2초간 모드 알림 후 현재 발화를 다시 디코딩한다. */
-    async doubleTap() {
+    /** 새 대화: 문맥과 화면의 지난 말을 비우고 첫 화면으로 돌아간다. 모드는 그대로 둔다. */
+    newConversation() {
+      clearNotice()
+      ++seq // 진행 중인 디코딩 결과는 버린다
+      state.history = []
+      state.context = []
+      state.utterance = ''
+      state.live = ''
+      state.result = null
+      paint()
+    },
+    /** 회사 ↔ 연애 전환, 2초간 모드 알림 후 현재 발화를 다시 디코딩한다. */
+    async toggleMode() {
       clearNotice()
       state.mode = state.mode === 'WORK' ? 'LOVE' : 'WORK'
       state.notice = modeNotice(state.mode)

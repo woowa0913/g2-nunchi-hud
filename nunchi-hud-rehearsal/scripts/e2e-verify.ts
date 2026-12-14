@@ -1,5 +1,6 @@
 // evenhub-simulator 자동화 포트 E2E 검증.
-// 개발 서버와 시뮬레이터를 띄우고, 탭·더블클릭을 보내 3단 HUD가 런타임 에러 없이 바뀌는지 확인한다.
+// 개발 서버와 시뮬레이터를 띄우고, 탭·위로/아래로 밀기·두 번 탭을 보내 HUD가 런타임 에러 없이 바뀌는지 확인한다.
+// 조작: 탭 = 예시 문장, 위로 밀기 = 회사↔연애, 아래로 밀기 = 새 대화, 두 번 탭 = 앱 동작 없음(실기기에서 Even '뒤로').
 // 실행: npx tsx scripts/e2e-verify.ts   (끝나면 띄운 프로세스를 정리한다)
 
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -21,6 +22,7 @@ interface ConsoleEntry {
   message: string
 }
 interface RenderLog {
+  heard: string
   mode: string
   notice: string | null
   utterance: string
@@ -33,10 +35,10 @@ interface RenderLog {
 const children: ChildProcess[] = []
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-function start(cmd: string, args: string[]): ChildProcess {
+function start(cmd: string, args: string[], env: NodeJS.ProcessEnv = process.env): ChildProcess {
   // detached로 띄워 프로세스 그룹째 종료한다. 래퍼만 죽이면 시뮬레이터 본체가 남아
   // 자동화 포트를 계속 잡고, 다음 실행이 그 남은 창과 대화하게 된다.
-  const child = spawn(cmd, args, { cwd: ROOT, stdio: 'ignore', detached: true })
+  const child = spawn(cmd, args, { cwd: ROOT, stdio: 'ignore', detached: true, env })
   children.push(child)
   return child
 }
@@ -93,7 +95,7 @@ async function waitForRender(what: string, match: (r: RenderLog) => boolean, fro
   }, 10000)
 }
 
-async function input(action: 'click' | 'double_click') {
+async function input(action: 'click' | 'double_click' | 'up' | 'down') {
   const res = await fetch(`${API}/api/input`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -126,7 +128,9 @@ async function main() {
     if (busy) throw new Error(`${name}가 이미 사용 중: ${url} (E2E_AUTO_PORT / E2E_APP_PORT로 바꾸거나 기존 프로세스를 종료)`)
   }
 
-  start(join(BIN, 'vite'), ['--port', String(APP_PORT), '--strictPort'])
+  // 기본은 룰 폴백으로 검증한다(LLM 게이트웨이 상태와 무관하게 결과가 같도록). E2E_LLM=1이면 .env의 LLM을 쓴다.
+  const viteEnv = process.env.E2E_LLM === '1' ? process.env : { ...process.env, LLM_API_URL: '' }
+  start(join(BIN, 'vite'), ['--port', String(APP_PORT), '--strictPort'], viteEnv)
   await waitFor('개발 서버', async () => (await fetch(APP_URL)).ok)
   console.log(`개발 서버 준비: ${APP_URL}`)
 
@@ -141,6 +145,10 @@ async function main() {
   await sleep(800)
   const shotIdle = await screenshot('0-idle')
   check(renders().length > 0 && renders()[0].top.startsWith('Nunchi HUD'), '시작 화면 렌더링')
+  check(
+    renders()[0].bottom === '탭: 예시 문장\n위로 밀기: 회사↔연애\n아래로 밀기: 새 대화',
+    '첫 화면 안내 = 실제 조작(탭·위로·아래로 밀기)',
+  )
 
   // 싱글탭 4회: 데모 발화 4종 순환 (회사 2, 연애 2)
   const expected = ['완곡한 거절', '반어법 감지', '친구 선 긋기', '정답 있는 질문']
@@ -155,29 +163,51 @@ async function main() {
   }
   check(new Set(shots.map(s => s.toString('base64'))).size === shots.length, '탭마다 안경 화면이 바뀜')
 
-  // 더블클릭: 연애 → 회사 전환, 2초 알림 후 복귀
+  // 위로 밀기: 연애 → 회사 전환, 2초 알림 후 복귀
   let from = renders().length
-  await input('double_click')
+  await input('up')
   const notice = await waitForRender('모드 알림', x => x.notice === '모드: 회사', from)
-  check(notice.mode === 'WORK' && notice.top === '모드: 회사', '더블클릭: 회사 모드 전환 알림')
+  check(notice.mode === 'WORK' && notice.top === '모드: 회사', '위로 밀기: 회사 모드 전환 알림')
   await sleep(600)
   await screenshot('5-mode-notice')
   const after = await waitForRender('알림 해제', x => x.notice === null && x.mode === 'WORK', from + 1)
   check(after.top.includes('[회사]'), '2초 뒤 알림 해제, 3단 화면 복귀')
 
-  // 다시 더블클릭: 회사 → 연애
+  // 다시 위로 밀기: 회사 → 연애
   from = renders().length
-  await input('double_click')
+  await input('up')
   const back = await waitForRender('모드 재전환', x => x.notice === '모드: 연애', from)
-  check(back.mode === 'LOVE', '더블클릭: 연애 모드 재전환')
+  check(back.mode === 'LOVE', '위로 밀기: 연애 모드 재전환')
+  await waitForRender('알림 해제', x => x.notice === null && x.mode === 'LOVE', from + 1)
+  await sleep(5000) // LLM이 켜진 개발 환경이면 재해석(최대 4초)이 끝날 때까지
 
-  // 모드 전환 뒤 탭: 데모가 계속 순환
+  // 두 번 탭: 앱은 모드·문장을 바꾸지 않는다(실기기에서는 Even 시스템의 '뒤로')
+  await pollConsole()
+  const before = renders().at(-1)!
+  await input('double_click')
+  await sleep(1500)
+  await pollConsole()
+  const afterDouble = renders().at(-1)!
+  check(
+    afterDouble.mode === before.mode && afterDouble.utterance === before.utterance && afterDouble.notice === null,
+    '두 번 탭: 앱 모드·문장 변화 없음',
+  )
+
+  // 모드 전환 뒤 탭: 예시가 계속 순환
   from = renders().length
   await input('click')
   const again = await waitForRender('전환 뒤 탭', x => x.top.startsWith('완곡한 거절'), from)
-  check(again.mode === 'WORK', '모드 전환 뒤에도 탭 데모 순환')
+  check(again.mode === 'WORK', '모드 전환 뒤에도 탭 예시 순환')
   await sleep(800)
   await screenshot('6-after')
+
+  // 아래로 밀기: 새 대화(지난 말·결과 비움, 첫 화면)
+  from = renders().length
+  await input('down')
+  const reset = await waitForRender('새 대화', x => x.utterance === '' && x.top.startsWith('Nunchi HUD'), from)
+  check(reset.heard === '' && reset.mode === 'WORK', '아래로 밀기: 새 대화, 모드 유지')
+  await sleep(800)
+  await screenshot('7-new-conversation')
 
   await pollConsole()
   const errors = allEntries.filter(

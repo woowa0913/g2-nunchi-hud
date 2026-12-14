@@ -97,7 +97,7 @@ export const RULES: Rule[] = [
   {
     id: 'work-meal',
     mode: 'WORK',
-    pattern: /(언제|조만간|다음에)\s?(밥|술|커피)\s?한번/,
+    pattern: /(언제|조만간|다음에)\s?(밥|술|커피)\s?한\s?번/,
     signal: '인사치레',
     intent: '실제 약속은 아니에요',
     replies: ["좋죠, 저도 반가웠어요", "네, 조만간 연락드릴게요", "말씀만으로도 감사해요"],
@@ -208,7 +208,7 @@ export const RULES: Rule[] = [
   {
     id: 'love-someday',
     mode: 'LOVE',
-    pattern: /다음에 (봐|보자|봬)|나중에 연락|연락할게|언제 한번 (봐|보자)/,
+    pattern: /다음에 (봐|보자|봬)|나중에 연락|연락할게|언제 한\s?번 (봐|보자)/,
     signal: '기약 없는 약속',
     intent: '다음이 없을 수 있어요',
     replies: ["오늘 정말 즐거웠어요", "토요일 어때요?", "연락 기다릴게요"],

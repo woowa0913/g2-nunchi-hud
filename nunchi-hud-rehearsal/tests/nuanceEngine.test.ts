@@ -361,17 +361,42 @@ describe('HUD 컨트롤러', () => {
     expect(controller.state.mode).toBe('WORK')
   })
 
-  it('더블탭은 회사 ↔ 연애 모드를 바꾸고 알림을 띄웠다가 지운다', async () => {
+  it('모드 전환(안경 위로 밀기)은 회사 ↔ 연애를 바꾸고 알림을 띄웠다가 지운다', async () => {
     const { controller, views, timers } = setup()
     controller.start()
     expect(views.at(-1)!.top).toBe('Nunchi HUD · [회사]')
-    await controller.doubleTap()
+    await controller.toggleMode()
     expect(controller.state.mode).toBe('LOVE')
     expect(views.at(-1)!.top).toBe('모드: 연애')
     timers.at(-1)!()
     expect(views.at(-1)!.top).toContain('[연애]')
-    await controller.doubleTap()
+    await controller.toggleMode()
     expect(controller.state.mode).toBe('WORK')
+  })
+
+  it('첫 화면 안내는 실제 안경 조작(탭·위로·아래로 밀기)과 같고, 두 번 탭은 안내하지 않는다', () => {
+    const { controller, views } = setup()
+    controller.start()
+    const text = Object.values(views.at(-1)!).join('\n')
+    expect(text).toContain('탭: 예시 문장')
+    expect(text).toContain('위로 밀기: 회사↔연애')
+    expect(text).toContain('아래로 밀기: 새 대화')
+    expect(text).not.toMatch(/더블|두 번/)
+  })
+
+  it('새 대화(안경 아래로 밀기)는 지난 말·결과·문맥을 비우고 모드는 유지한다', async () => {
+    const { controller, views } = setup()
+    await controller.toggleMode()
+    await controller.submit('나 뭐 달라진 거 없어?')
+    expect(views.at(-1)!.heard).toBe('나 뭐 달라진 거 없어?')
+    controller.newConversation()
+    const s = controller.state
+    expect(s.utterance).toBe('')
+    expect(s.result).toBeNull()
+    expect(s.history).toEqual([])
+    expect(s.mode).toBe('LOVE')
+    expect(views.at(-1)!.heard).toBe('')
+    expect(views.at(-1)!.top).toBe('Nunchi HUD · [연애]')
   })
 
   it('같은 말도 모드에 따라 다르게 읽는다', () => {

@@ -37,7 +37,7 @@ export default defineConfig(({ mode, command }) => {
       __LLM_MODEL__: JSON.stringify(model),
       __LLM_TIMEOUT_MS__: JSON.stringify(Number(env.LLM_TIMEOUT_MS) || 4000),
       ...(isBuild
-        ? { 'import.meta.env.VITE_LLM_API_KEY': '""', 'import.meta.env.VITE_STT_API_KEY': '""' }
+        ? { 'import.meta.env.VITE_LLM_API_KEY': '""' }
         : {}),
     },
     build: { target: 'esnext' },

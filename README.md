@@ -2,7 +2,7 @@
 
 Even Realities G2 안경용 앱. 대면 대화에서 상대가 방금 한 말의 숨은 뜻(돌려 말하기·반어법·속마음)을 읽어
 576×288 HUD에 4단(상대 말 → 신호·감정 → 숨은 뜻 → 바로 말할 수 있는 답 3개와 예상 호감도)으로 보여 줍니다.
-회사 모드와 연애 모드가 있고, 더블 탭으로 바꿉니다.
+회사 모드와 연애 모드가 있고, 안경에서 위로 밀어 바꿉니다.
 
 - 아이디어: **박상우 · 추연경** (BOLD 2026 해커톤 공동 아이데이션)
 - 원본: `BOLD2026-nunchi-hud-PC.zip`(2026-12-14 받음)을 풀어 그대로 옮김. `__MACOSX/`, `.DS_Store`, `node_modules/`, `dist/`, 예행연습 폴더 안의 `.git/`은 제외
@@ -29,12 +29,15 @@ nunchi-hud/              해커톤 당일 시작 폴더(무인 랄프 루프용 
   reference/             12/13 예행연습 기준본 사본(비교용, nunchi-hud-rehearsal과 같은 코드)
 nunchi-hud-rehearsal/    ★ 실제로 돌아가는 G2 앱 (Vite + TypeScript + @evenrealities/even_hub_sdk 0.0.16)
   app.json               Even Hub 매니페스트 (com.woowa0913.nunchihud, 1.0.0)
-  src/main.ts            안경 6개 텍스트 컨테이너 렌더링, R1 탭·더블 탭 처리
+  src/main.ts            앱 시작, 안경 연결, R1 입력 연결
+  src/glasses/           안경 6개 텍스트 컨테이너 렌더링(render.ts), 입력 → 동작(input.ts), 조작 안내 문구(help.ts)
   src/services/nuanceEngine.ts  뉘앙스 해석 엔진(룰 폴백 + 선택적 LLM)
   src/hud/controller.ts  상태·데모 발화·모드 전환
   src/ui.ts              폰(WebView) 화면: 미리보기, 텍스트 입력, 마이크
-  src/asr/               브라우저 음성 인식(Chrome), G2 마이크 STT는 미구현 스텁
-  tests/                 엔진 단위 테스트 (vitest)
+  src/asr/               마이크 경로 선택(route.ts·micController.ts), G2 안경 마이크 + 폰 안 Whisper 받아쓰기(g2Mic.ts·segmenter.ts·localWhisper.ts·whisper.worker.ts), 웹 음성(browserSpeech.ts)
+  public/voice/          Whisper 모델(npm run model로 받음, git 제외)과 라이선스
+  tests/                 엔진·마이크 분할·경로·입력 단위 테스트 (vitest)
+  test/simulator/        공식 시뮬레이터 G2 마이크 시험 페이지(제품 빌드 제외)
   store/                 24×24 아이콘(make_icon.py), 스토어 문구, 시뮬레이터 스크린샷
   e2e-shots-rehearsal-1213/  12/13 예행연습 때 찍은 원본 스크린샷(git 제외)
 ```
@@ -44,15 +47,38 @@ nunchi-hud-rehearsal/    ★ 실제로 돌아가는 G2 앱 (Vite + TypeScript + 
 ```bash
 cd nunchi-hud-rehearsal
 npm ci
-npm test                 # 엔진 단위 테스트
+npm run model            # Whisper base Q5_1(60MB, MIT)을 public/voice/에 받고 SHA-256 확인. G2 마이크 받아쓰기에 필요
+npm test                 # 단위 테스트
 npm run dev              # http://localhost:5173 (브라우저 미리보기)
 npm run simulate         # 다른 터미널: 공식 evenhub-simulator로 안경 화면
-npm run e2e              # 시뮬레이터 자동 검증 11개 + e2e-shots/에 안경 스크린샷
+npm run e2e              # 시뮬레이터 자동 검증 14개(룰 폴백) + e2e-shots/에 안경 스크린샷. E2E_LLM=1이면 .env의 LLM 사용
 ```
 
 - G2 Simulator 런처(`~/orca/projects/g2-simulator`)에서는 앱 목록의 **눈치 HUD**를 고르고 실행
-- 조작: 탭 = 데모 발화 4종 순환, 더블 탭 = 회사 ↔ 연애 모드 전환, 폰 화면 입력창 = 직접 문장 해석
+- 안경 조작: **탭** = 예시 문장 4종 순환, **위로 밀기** = 회사 ↔ 연애, **아래로 밀기** = 새 대화(지난 말·문맥 비움).
+  **두 번 탭은 앱에서 쓰지 않습니다** — 실기기에서는 Even 앱이 '뒤로'로 먼저 가져갑니다. 폰 화면 버튼도 같은 이름과 안경 조작을 함께 적어 둡니다.
+- 폰 화면 입력창 = 직접 문장 해석, [마이크 듣기 시작] = 아래 '마이크' 참고
 - 실기기 테스트: `npx evenhub qr --url http://<맥 IP>:5173`
+
+### 마이크 (키 없음)
+
+[마이크 듣기 시작] 하나로 환경에 맞는 경로를 고릅니다.
+
+| 환경 | 경로 |
+|---|---|
+| Even 앱(실기기, QR 개발 서버·베타 설치), 공식 evenhub-simulator | **G2 안경 마이크**(SDK `audioControl`, PCM 16kHz) → 말이 0.8초 끊기면 한 덩어리 → **폰 안 Whisper base Q5_1(WASM)** 받아쓰기 → 해석 |
+| G2 Simulator 로컬(맥북) 모드 | 웹 음성(G2 Simulator가 넣은 맥 마이크 + SFSpeechRecognizer 대용) |
+| 일반 Chrome | 웹 음성(Web Speech API) |
+
+- Even 앱 WebView는 웹 마이크(`getUserMedia`·Web Speech) 권한을 주지 않습니다. 그래서 실기기에서 예전 코드는 "마이크 권한이 거부됐어요"로 멈췄습니다.
+- 한 경로가 실패하면 다른 경로를 한 번 더 시도하고, 둘 다 안 되면 경로별 이유를 버튼 옆에 그대로 보여 줍니다.
+- 처음 누를 때 모델(60MB)을 읽느라 몇 초 걸립니다. 원음은 메모리에서만 쓰고 지우며 파일·네트워크로 보내지 않습니다.
+- 공식 시뮬레이터 + 가상 마이크로 시험하기:
+  ```bash
+  LLM_API_URL= npx vite --port 5184 --strictPort
+  npx evenhub-simulator "http://localhost:5184/test/simulator/mic.html" --aid "coreaudio:BlackHole2ch_UID" --automation-port 9912
+  say -v Yuna -a "BlackHole 2ch" "아, 네. 한번 생각해 볼게요."
+  ```
 
 ### AI(LLM) 연결 — 로컬 개발 전용
 
@@ -70,10 +96,12 @@ npx evenhub promote <version> --to beta
 ```
 
 - **배포 빌드(`vite build`)에는 LLM·STT 설정이 들어가지 않습니다.** `vite.config.ts`가 빌드 때 `.env`를 읽지 않고 `VITE_*` 키를 빈 값으로 고정합니다. 그래서 배포본은 네트워크 권한 없이 룰 폴백으로만 동작합니다.
-- 권한: 없음(`permissions: []`). G2 마이크 STT가 아직 스텁이라 마이크 권한을 빼 두었습니다. STT·중계 서버를 붙일 때 `g2-microphone`, `network`(실제 호스트만 화이트리스트)를 추가합니다.
+- 권한: `g2-microphone`(마이크 듣기를 켰을 때만). 받아쓰기는 폰 안에서 해서 `network`는 없습니다. LLM 중계 서버를 붙일 때 `network`(실제 호스트만 화이트리스트)를 추가합니다.
+- `npm run pack`은 모델을 먼저 받습니다. 패키지는 약 **58MB**(모델 60MB 압축 포함, 이전 베타는 수십 KB). Even Hub 업로드 크기 제한은 미확인(CheckGlass 58MB와 같은 구성).
 
 ## 한계
 
-- G2 마이크 받아쓰기 미구현(`src/asr/stt.ts` 스텁). 안경에서는 탭 데모와 폰 화면 텍스트 입력으로 씁니다
+- G2 마이크 받아쓰기는 공식 시뮬레이터(가상 마이크, 합성 음성)에서만 확인. 맥에서 문장당 약 1~4.5초. 실제 G2 음량·폰 속도·인식률은 실기기 확인 필요
+- 말 덩어리 문턱(`src/asr/segmenter.ts`의 `minRms` 등)은 시뮬레이터 음량 기준. 실기기에서 잘 안 잡히면 이 값을 조정
 - 배포본은 룰 기반 해석만 함(미리 준비한 패턴 밖의 말은 "신호 불명확")
-- 실기기(G2)에서 확인하지 않음. 시뮬레이터로만 확인
+- 실기기(G2)에서 마이크·조작은 아직 확인하지 않음. 시뮬레이터로만 확인

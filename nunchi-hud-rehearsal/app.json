@@ -5,6 +5,6 @@
   "version": "1.0.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
-  "permissions": [],
+  "permissions": [{"name": "g2-microphone", "desc": "마이크 듣기를 켰을 때만 G2 안경 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리를 밖으로 보내지 않습니다."}],
   "supported_languages": ["ko"]
 }

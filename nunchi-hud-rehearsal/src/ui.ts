@@ -1,11 +1,12 @@
 // 폰/브라우저 쪽 화면. 576×288 HUD 미리보기 + 텍스트 입력 + 버튼.
 // 시뮬레이터가 안 뜰 때 이 화면이 시연 폴백이 된다.
 
+import { GLASSES_HELP } from './glasses/help'
 import type { HudState, HudView } from './hud/controller'
 
 export interface UiHandlers {
   onTap: () => void
-  onDoubleTap: () => void
+  onMode: () => void
   onSubmit: (text: string) => void
   onMic: () => void
   onReset: () => void
@@ -44,10 +45,11 @@ export function mountUi(handlers: UiHandlers) {
         <div id="mic-note" class="mic-note"></div>
       </div>
       <div class="buttons">
-        <button id="btn-tap" type="button">탭 · 데모 발화</button>
-        <button id="btn-double" type="button">더블탭 · 회사 ↔ 연애</button>
-        <button id="btn-reset" type="button">새 대화</button>
+        <button id="btn-tap" type="button">예시 문장<small>안경: 탭</small></button>
+        <button id="btn-mode" type="button">회사↔연애<small>안경: 위로 밀기</small></button>
+        <button id="btn-reset" type="button">새 대화<small>안경: 아래로 밀기</small></button>
       </div>
+      <p class="help">안경 조작 · ${GLASSES_HELP.next} · ${GLASSES_HELP.mode} · ${GLASSES_HELP.reset}. 두 번 탭은 Even 앱의 '뒤로'예요.</p>
     </main>
   `
   topEl = app.querySelector('#hud-top')!
@@ -67,7 +69,7 @@ export function mountUi(handlers: UiHandlers) {
     input.value = ''
   })
   app.querySelector('#btn-tap')!.addEventListener('click', handlers.onTap)
-  app.querySelector('#btn-double')!.addEventListener('click', handlers.onDoubleTap)
+  app.querySelector('#btn-mode')!.addEventListener('click', handlers.onMode)
   app.querySelector('#btn-reset')!.addEventListener('click', handlers.onReset)
   injectStyles()
 }
@@ -145,12 +147,14 @@ function injectStyles() {
     button { padding: 10px 14px; border-radius: 8px; border: 1px solid #3E3E3E; background: #2E2E2E;
       color: #E5E5E5; font-size: 14px; cursor: pointer; }
     button:hover { border-color: #7B7B7B; }
-    .mic { display: flex; align-items: center; gap: 10px; }
+    .mic { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .mic button.on { color: #3CFA44; border-color: #3CFA44; }
     .mic button:disabled { opacity: 0.5; cursor: default; }
     .mic-note { font-size: 13px; color: #A7A7A7; }
     .buttons { display: flex; gap: 8px; }
-    .buttons button { flex: 1; }
+    .buttons button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .buttons small { font-size: 11px; color: #A7A7A7; }
+    .help { margin: 0; font-size: 12px; color: #7B7B7B; }
   `
   const style = document.createElement('style')
   style.textContent = css
