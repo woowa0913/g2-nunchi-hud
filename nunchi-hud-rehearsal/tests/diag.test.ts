@@ -65,3 +65,35 @@ describe('마이크 진단', () => {
     expect(fitHead('가나다라', 5)).toBe('가나..')
   })
 })
+
+describe('모델 실패와 마이크 상태 구분', () => {
+  it('모델이 실패해도 마이크 열림·소리 칸과 audioControl 값·첫 소리 집계가 남는다', () => {
+    let t = 0
+    const d = createDiagStore(() => t)
+    d.begin('glasses')
+    d.opened(true, true)
+    t = 300
+    d.audio(640, 120.6, 'glasses')
+    d.audio(640, 80)
+    d.modelFailed('음성 모델을 불러오지 못했어요: 음성 모델 대신 웹페이지(HTML)가 왔어요')
+    d.stopped('model')
+    const v = d.value
+    expect(v.error).toBeNull()
+    expect(v.firstPcm).toEqual({ source: 'glasses', bytes: 640, rms: 121, afterMs: 300 })
+    const line = hudDiagLine(v)
+    expect(line).toMatch(/^안경- 소리1K\/80 모델X 음성 모델 대신/)
+    expect(width(line)).toBeLessThanOrEqual(44)
+    const text = phoneDiagText(v)
+    expect(text).toContain('audioControl=true · 모델 실패로 닫음')
+    expect(text).toContain('첫 소리: 출처 glasses · 640B · RMS 121')
+    expect(text).toContain('모델 오류: 음성 모델을 불러오지 못했어요')
+    expect(text).not.toContain('마이크 오류')
+  })
+
+  it('audioControl 응답 없음은 false와 따로 보인다', () => {
+    const d = createDiagStore(() => 0)
+    d.begin('phone')
+    d.opened(false, 'timeout')
+    expect(phoneDiagText(d.value)).toContain('audioControl=응답 없음(6초)')
+  })
+})

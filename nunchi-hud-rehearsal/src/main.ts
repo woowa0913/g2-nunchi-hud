@@ -1,3 +1,4 @@
+import './bridgePrivacy' // 반드시 첫 줄: SDK 이벤트 로그에서 원음(PCM)을 막는다
 import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { createDiagStore, hudDiagLine, phoneDiagText } from './asr/diag'
 import { createMicController } from './asr/micController'
@@ -53,7 +54,7 @@ try {
 function paintDiag() {
   const d = diag.value
   glasses?.renderDiag(hudDiagLine(d))
-  const idle = d.open === 'off' && !d.error && d.chunks === 0
+  const idle = d.open === 'off' && !d.error && !d.modelError && d.chunks === 0
   if (idle) {
     if (lastDiag) setDiag(`지난 실행의 마지막 진단(마이크를 켠 채 앱이 다시 시작됨):\n${lastDiag}`)
     return
@@ -61,7 +62,7 @@ function paintDiag() {
   const text = phoneDiagText(d)
   setDiag(text)
   try {
-    if (d.open === 'off' && !d.error) localStorage.removeItem(LAST_DIAG_KEY) // 정상으로 끔
+    if (d.open === 'off' && !d.error && !d.modelError) localStorage.removeItem(LAST_DIAG_KEY) // 정상으로 끔
     else localStorage.setItem(LAST_DIAG_KEY, text)
   } catch {
     // 무시: 진단 보조 기능
@@ -141,6 +142,7 @@ async function startGlasses(b: EvenAppBridge) {
   setStatus(LLM_ON ? '안경 연결됨 · LLM' : '안경 연결됨 · 룰 폴백', 'ok')
 }
 
+const startedAt = performance.now()
 const connected = await connectBridge(3000)
 if (connected) {
   await startGlasses(connected)
@@ -148,4 +150,6 @@ if (connected) {
   setStatus('브라우저 미리보기', 'warn')
   mic.attachNone()
 }
+// 실기기 로그에서 시작이 끝났는지와 어떤 경로로 시작했는지 본다.
+console.log('NUNCHI_STARTUP ' + JSON.stringify({ bridge: connected !== null, glasses: glasses !== null, ms: Math.round(performance.now() - startedAt) }))
 console.log('NUNCHI_READY')

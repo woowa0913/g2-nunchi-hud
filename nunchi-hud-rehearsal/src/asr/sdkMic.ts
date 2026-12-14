@@ -27,6 +27,18 @@ function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([p, new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms))])
 }
 
+type OpenResult = boolean | 'timeout' | 'throw'
+/** audioControl(true) 반환값을 그대로 남긴다(false와 응답 없음·예외를 구분하려고) */
+async function openMic(bridge: Pick<EvenAppBridge, 'audioControl'>, source: AudioInputSource): Promise<OpenResult> {
+  try {
+    const r = await withTimeout<boolean | 'timeout'>(bridge.audioControl(true, source), OPEN_TIMEOUT_MS, 'timeout')
+    return r === 'timeout' ? r : r === true
+  } catch (err) {
+    console.warn('[mic] audioControl 오류:', err instanceof Error ? err.message : String(err))
+    return 'throw'
+  }
+}
+
 export function createSdkMic(
   bridge: Pick<EvenAppBridge, 'audioControl'>,
   source: AudioInputSource,
@@ -75,12 +87,29 @@ export function createSdkMic(
         diag.modelReady()
         if (listening) handlers.onState(true, `${label}로 듣는 중… 말이 끝나면 받아씁니다`)
       },
-      (err: unknown) => {
-        const why = err instanceof Error ? err.message : '음성 모델을 불러오지 못했어요'
+      async (err: unknown) => {
+        const last = err instanceof Error ? err.message : '음성 모델을 불러오지 못했어요'
+        // 재시도 실패는 앞 실패의 결과일 수 있어 최초 원인을 앞에 둔다.
+        const first = whisper.firstFailure
+        const why = first && first !== last ? `${first} (재시도 ${whisper.failures}회: ${last})` : last
         diag.modelFailed(why)
-        if (listening) handlers.onFatal(why)
+        const d = diag.value
+        console.warn(`[mic] 모델 실패로 마이크 닫음 · 마이크=${d.open} 소리 ${d.chunks}번 ${d.bytes}B 최대 RMS ${d.peakRms}`)
+        if (listening) {
+          await stop('model')
+          handlers.onFatal(why)
+        }
       },
     )
+  }
+
+  async function stop(by: 'user' | 'model' = 'user') {
+    if (!listening) return
+    listening = false
+    segmenter.flush()
+    await close()
+    diag.stopped(by)
+    handlers.onState(false, '')
   }
 
   return {
@@ -94,13 +123,10 @@ export function createSdkMic(
       diag.begin(source === AudioInputSource.Phone ? 'phone' : 'glasses')
       handlers.onState(false, `${label} 여는 중…`)
       // 마이크를 먼저 연다. 모델(60MB)은 그동안 읽는다. 그래야 소리가 오는지와 모델 문제를 따로 볼 수 있다.
-      let ok = false
-      try {
-        ok = await withTimeout(bridge.audioControl(true, source), OPEN_TIMEOUT_MS, false)
-      } catch (err) {
-        console.warn('[mic] audioControl 오류:', err)
-      }
-      diag.opened(ok)
+      const result = await openMic(bridge, source)
+      const ok = result === true
+      console.info(`[mic] audioControl(true, ${label}) → ${String(result)}`)
+      diag.opened(ok, result)
       if (!ok) {
         await close()
         const why = `${label}를 열지 못했어요 (안경 연결·앱 마이크 권한 확인)`
@@ -121,14 +147,7 @@ export function createSdkMic(
       }, 4000)
       return null
     },
-    async stop() {
-      if (!listening) return
-      listening = false
-      segmenter.flush()
-      await close()
-      diag.stopped()
-      handlers.onState(false, '')
-    },
+    stop,
     /** onEvenHubEvent에서 받은 이벤트를 그대로 넘긴다 */
     receive(event: EvenHubEvent) {
       const audio = event.audioEvent
@@ -136,19 +155,22 @@ export function createSdkMic(
       // 출처(source)로 거르지 않는다. 한 번에 한 출처만 열고, 시뮬레이터 0.9.5는 폰 마이크 소리에도 source를 붙이지 않아
       // SDK가 기본값(glasses)으로 채운다. 실기기 호스트도 그럴 수 있어 거르면 소리를 통째로 버리게 된다.
       if (!gotAudio && diag.value.error) diag.error('') // 늦게라도 소리가 오면 '안 들어와요'를 지운다
+      const pcm = pcmBytesToInt16(audio.audioPcm)
+      const rms = frameRms(pcm)
+      const src = audio.source ?? null
+      if (!gotAudio) console.info(`[mic] 첫 소리: 출처=${src ?? '없음'} ${audio.audioPcm.length}B RMS ${Math.round(rms)}`) // 집계값만
       gotAudio = true
       lastAudioAt = Date.now()
-      const pcm = pcmBytesToInt16(audio.audioPcm)
-      diag.audio(audio.audioPcm.length, frameRms(pcm))
+      diag.audio(audio.audioPcm.length, rms, src)
       segmenter.push(pcm)
     },
     /** 백그라운드에서 돌아왔을 때 소리가 끊겼으면 같은 출처로 다시 연다(Background & Lifecycle 문서 권고). */
     async recover() {
       if (!listening || Date.now() - lastAudioAt < 2000) return
       diag.error('')
-      const ok = await withTimeout(bridge.audioControl(true, source), OPEN_TIMEOUT_MS, false).catch(() => false)
-      console.info(`[mic] 복귀 후 마이크 다시 열기: ${ok ? '성공' : '실패'}`)
-      if (!ok) diag.error(`${label}를 다시 열지 못했어요`)
+      const result = await openMic(bridge, source)
+      console.info(`[mic] 복귀 후 audioControl(true, ${label}) → ${String(result)}`)
+      if (result !== true) diag.error(`${label}를 다시 열지 못했어요`)
     },
     dispose() {
       listening = false
