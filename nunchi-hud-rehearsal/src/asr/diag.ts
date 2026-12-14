@@ -20,6 +20,11 @@ export interface MicDiag {
   lastRms: number
   peakRms: number
   segments: number
+  /** 마지막 말 덩어리의 말소리 음량(dBFS, 정규화 전). 화자 구분 문턱을 실기기에서 정하는 데 쓴다 */
+  lastDb: number | null
+  /** 화자 판정 횟수(나/상대/애매)와 마지막 판정 */
+  speakers: { me: number; other: number; unsure: number }
+  lastSpeaker: 'me' | 'other' | 'unsure' | null
   model: 'idle' | 'loading' | 'ready' | 'fail'
   modelStartedAt: number | null
   modelMs: number | null
@@ -38,6 +43,7 @@ export interface MicDiag {
 
 export const emptyDiag = (): MicDiag => ({
   source: null, open: 'off', chunks: 0, bytes: 0, lastRms: 0, peakRms: 0, segments: 0,
+  lastDb: null, speakers: { me: 0, other: 0, unsure: 0 }, lastSpeaker: null,
   model: 'idle', modelStartedAt: null, modelMs: null, asrOk: 0, asrEmpty: 0, asrMs: null, error: null,
   openResult: null, openedAt: null, firstPcm: null, modelError: null, closedBy: null,
 })
@@ -80,7 +86,14 @@ export function hudDiagLine(d: MicDiag, now = Date.now()): string {
   if (isSpeechApi(d)) return fitHead(`${src}${open} 받아쓰기 문장${d.asrOk}`, 42)
   // 모델 실패여도 마이크 칸(열림·소리)은 남겨서 마이크 문제와 구분한다.
   if (d.model === 'fail') return fitHead(`${mic} 모델X ${shortModelError(d.modelError)}`, 42)
-  return fitHead(`${mic} 말${d.segments} 모델${modelCell(d, now)} 글${d.asrOk}/${d.asrEmpty}`, 42)
+  return fitHead(`${mic} 말${d.segments}${levelCell(d)} 모델${modelCell(d, now)} 글${d.asrOk}/${d.asrEmpty}`, 42)
+}
+
+const WHO = { me: '나', other: '상대', unsure: '?' } as const
+/** 마지막 덩어리 dB와 화자 판정. 예: (-35나) */
+function levelCell(d: MicDiag): string {
+  if (d.lastDb === null) return ''
+  return `(${Math.round(d.lastDb)}${d.lastSpeaker ? WHO[d.lastSpeaker] : ''})`
 }
 
 /** 안경 한 줄용 모델 오류 요약(앞의 공통 문구를 뗀다) */
@@ -106,10 +119,12 @@ export function phoneDiagText(d: MicDiag, now = Date.now()): string {
   const lines = [
     `${mark(d.open === 'on' || d.openResult === true, d.open === 'fail')} 1. 마이크 열기 (${d.source ? SOURCE_LABEL[d.source] : '-'}): ${d.open} · audioControl=${openResultText(d.openResult)}${d.closedBy === 'model' ? ' · 모델 실패로 닫음' : ''}`,
     `${mark(d.chunks > 0)} 2. 소리 수신: ${d.chunks}번 · ${kb(d.bytes)} · 지금 RMS ${d.lastRms} · 최대 ${d.peakRms}${firstPcmText(d.firstPcm)}`,
-    `${mark(d.segments > 0)} 3. 말 덩어리: ${d.segments}개 (RMS 50 넘는 말이 0.3초 이상이어야 잡힘)`,
+    `${mark(d.segments > 0)} 3. 말 덩어리: ${d.segments}개 (RMS 50 넘는 말이 0.3초 이상이어야 잡힘)${d.lastDb !== null ? ` · 마지막 ${d.lastDb}dBFS` : ''}`,
     `${mark(d.model === 'ready', d.model === 'fail')} 4. 음성 모델: ${d.model}${d.model === 'loading' && d.modelStartedAt !== null ? ` ${sec(now - d.modelStartedAt)}째` : ''}${d.modelMs !== null ? ` (${sec(d.modelMs)})` : ''}`,
     `${mark(d.asrOk > 0)} 5. 받아쓰기: 글자 ${d.asrOk}번 · 빈 결과 ${d.asrEmpty}번${d.asrMs !== null ? ` · 최근 ${sec(d.asrMs)}` : ''}`,
   ]
+  const sp = d.speakers
+  if (sp.me + sp.other + sp.unsure > 0) lines.push(`화자 판정: 나 ${sp.me} · 상대 ${sp.other} · 애매 ${sp.unsure}`)
   if (d.modelError) lines.push(`모델 오류: ${d.modelError}`)
   if (d.error) lines.push(`마이크 오류: ${d.error}`)
   return lines.join('\n')
@@ -152,8 +167,11 @@ export function createDiagStore(now: () => number = () => Date.now()) {
       // 오디오는 초당 수십 번 오므로 숫자만 바꾸고 알림은 화면 쪽 타이머에 맡긴다.
       d = { ...d, chunks: d.chunks + 1, bytes: d.bytes + bytes, lastRms: r, peakRms: Math.max(d.peakRms, r) }
     },
-    segment() {
-      set({ segments: d.segments + 1 })
+    segment(db: number | null = null) {
+      set({ segments: d.segments + 1, lastDb: db })
+    },
+    speaker(who: 'me' | 'other' | 'unsure') {
+      set({ speakers: { ...d.speakers, [who]: d.speakers[who] + 1 }, lastSpeaker: who })
     },
     modelLoading() {
       if (d.model !== 'loading') set({ model: 'loading', modelStartedAt: now(), modelMs: null })

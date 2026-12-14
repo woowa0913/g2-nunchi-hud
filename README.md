@@ -53,9 +53,9 @@ npm test                 # 단위 테스트
 npm run dev              # http://localhost:5173 (브라우저 미리보기)
 npm run simulate         # 다른 터미널: 공식 evenhub-simulator로 안경 화면
 npm run e2e              # 시뮬레이터 자동 검증 16개(룰 폴백, 길게 누르기·앱 메뉴·두 번 탭 종료 포함) + e2e-shots/에 안경 스크린샷. E2E_LLM=1이면 .env의 LLM 사용
-npm run e2e:g2sim        # G2 Simulator(0.7.0+) 로컬 모드 자동 검증 11단계: 제스처, 모델 실패 진단, 안경·폰 마이크 Whisper(가상 장치 PCM),
-                         # 시스템 메뉴·백그라운드 복귀, 두 번 탭 종료. -- --mac-say 면 맥 스피커→맥 마이크 받아쓰기도. 증거: e2e-shots/g2sim/
-npm run corpus:g2sim     # 회사·연애 각 10문장을 Whisper(PCM)·맥 마이크 두 경로로 돌려 받아쓰기·해석 표(e2e-shots/corpus/corpus.md)
+npm run e2e:g2sim        # G2 Simulator(0.7.0+) 로컬 모드 자동 검증 12단계: 제스처, 모델 실패 진단, 안경·폰 마이크 Whisper(가상 장치 PCM),
+                         # 시스템 메뉴·백그라운드 복귀, 화자 구분(같은 PCM을 작게/크게), 두 번 탭 종료. -- --mac-say 면 맥 마이크도. 증거: e2e-shots/g2sim/
+npm run corpus           # 텍스트 대화 코퍼스(시뮬레이터·음성 없음): 해석 표 + 화자 구분 정확도. -- --llm 이면 중계 LLM(e2e-shots/corpus/)
 ```
 
 - G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치 HUD**를 고르고 실행.
@@ -82,7 +82,7 @@ npm run corpus:g2sim     # 회사·연애 각 10문장을 Whisper(PCM)·맥 마�
 - Even 앱 WebView는 웹 마이크(`getUserMedia`·Web Speech) 권한을 주지 않습니다. 그래서 실기기에서 예전 코드는 "마이크 권한이 거부됐어요"로 멈췄습니다.
 - 마이크를 못 열면 다른 SDK 출처(안경↔폰)를 한 번 더 시도하고, 둘 다 안 되면 경로별 이유를 버튼 옆과 안경 진단 줄에 보여 줍니다. Even 앱 안에서는 웹 음성으로 넘어가지 않습니다.
 - 마이크를 먼저 열고 모델(60MB)은 그동안 읽습니다. 처음 한 번 몇 초 걸립니다.
-- **진단 줄**(안경 맨 아래): `안경O 소리738K/0 말1 모델O0.4s 글1/0` = 마이크 열림 → 받은 소리 양/지금 RMS → 말 덩어리 수 → 모델 로드(로딩 중이면 `12s..`) → 받아쓴 횟수/빈 결과. 실패하면 `X 원인`. 폰 화면에는 1~5단계 목록과 원문 오류가 나오고, 앱이 마이크를 켠 채 다시 시작되면 지난 진단을 보여 줍니다. 원음은 메모리에서만 쓰고 지우며 파일·네트워크로 보내지 않습니다.
+- **진단 줄**(안경 맨 아래): `안경O 소리738K/0 말1(-39나) 모델O0.4s 글1/0` = 마이크 열림 → 받은 소리 양/지금 RMS → 말 덩어리 수(마지막 덩어리 dBFS·화자 판정) → 모델 로드(로딩 중이면 `12s..`) → 받아쓴 횟수/빈 결과. 실패하면 `X 원인`. 폰 화면에는 1~5단계 목록과 원문 오류가 나오고, 앱이 마이크를 켠 채 다시 시작되면 지난 진단을 보여 줍니다. 원음은 메모리에서만 쓰고 지우며 파일·네트워크로 보내지 않습니다.
 - 공식 시뮬레이터 + 가상 마이크로 시험하기:
   ```bash
   LLM_API_URL= npx vite --port 5184 --strictPort
@@ -91,11 +91,23 @@ npm run corpus:g2sim     # 회사·연애 각 10문장을 Whisper(PCM)·맥 마�
   say -v Yuna -a "BlackHole 2ch" "아, 네. 한번 생각해 볼게요."
   ```
 
-### AI(LLM) 연결 — 로컬 개발 전용
+### 화자 구분 (나 / 상대)
 
-`.env.example`을 `.env`로 복사하고 값을 채우면 `npm run dev`에서만 Vite 프록시(`/llm`)가 키를 붙여 LLM을 부릅니다.
-값이 없으면 룰 폴백으로 동작합니다. `npm run llm:check`로 연결을 점검합니다.
-`.env`는 커밋하지 않습니다.
+마이크에는 착용자 자신의 말도 들어옵니다. 들은 말마다 화자를 정합니다(설계: [docs/speaker-separation-plan.md](docs/speaker-separation-plan.md)).
+1. 직전 추천 3개 중 하나와 비슷하면(글자 2-gram, 받아쓰기 띄어쓰기·"1번↔한번" 흡수) **내 말** → 그 줄 앞에 `>`, 가장 밝게. 새 해석 안 함
+2. 안경·폰 SDK 마이크 덩어리 음량(정규화 전 dBFS): 문턱 이상 **나**, 이하 **상대**, 사이 **애매**. 문턱은 폰 화면 "화자 구분 음량 문턱"에서 바꾸고 이 폰에 저장(기본 나 ≥ -32, 상대 ≤ -40 — 실기기 값 아님)
+3. AI가 대화 흐름·쉼·보여 준 추천으로 보정. 음량과 AI가 나↔상대로 엇갈리면 애매
+- 상대 → 새 해석·추천 / 나 → 대화 줄에 `나:`로 기록만 / 애매 → `?:`, "누가 말했는지 애매해요", 추천 그대로
+- 맥 마이크·웹 음성·직접 입력은 음량이 없어 추천 일치가 아니면 예전처럼 상대 말로 봅니다
+
+### AI 해석 연결
+
+- **실기기·배포본**: 카메라 릴레이 서버(`https://g2-camera-relay.vercel.app/api/nunchi`, 저장소 g2-camera-relay)가 OpenAI를 대신 부릅니다.
+  OpenAI 키는 서버 환경변수에만 있고, 앱에는 `.env`의 `NUNCHI_RELAY_CODE`(카메라 릴레이 비공개 베타 접근 코드)만 빌드 때 구워집니다.
+  앱은 받아쓴 글자·앞 대화·화자 추정·쉼만 보내고 프롬프트는 서버가 만듭니다. 서버 한도 분당 20·하루 400회, 발화 내용은 로그에 남기지 않습니다.
+  연결이 안 되거나 9초 안에 답이 없으면 룰 폴백.
+- **로컬 개발**: 같은 `NUNCHI_RELAY_CODE`가 있으면 개발 서버도 중계를 씁니다(실기기와 같은 경로). 없으면 사내 게이트웨이(`LLM_*`, Vite 프록시 `/llm`, 사내망 전용) → 그것도 없으면 룰 폴백.
+- `.env`는 커밋하지 않습니다. 접근 코드가 구워진 `.ehpk`도 커밋하지 않습니다.
 
 ## Even Hub 배포
 
@@ -106,8 +118,8 @@ npx evenhub upload nunchi-hud.ehpk -m "변경점"     # 버전 올린 뒤
 npx evenhub promote <version> --to beta
 ```
 
-- **배포 빌드(`vite build`)에는 LLM·STT 설정이 들어가지 않습니다.** `vite.config.ts`가 빌드 때 `.env`를 읽지 않고 `VITE_*` 키를 빈 값으로 고정합니다. 그래서 배포본은 네트워크 권한 없이 룰 폴백으로만 동작합니다.
-- 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만, 쓰는 출처만). 개인정보처리방침 초안: `nunchi-hud-rehearsal/store/privacy-policy.md`. 받아쓰기는 폰 안에서 해서 `network`는 없습니다. LLM 중계 서버를 붙일 때 `network`(실제 호스트만 화이트리스트)를 추가합니다.
+- **배포 빌드(`vite build`)에는 LLM 키가 들어가지 않습니다.** `VITE_*` 키는 빈 값으로 고정되고, `NUNCHI_RELAY_CODE`(중계 접근 코드)만 구워집니다. 배포본은 중계 AI로 해석하고 실패하면 룰 폴백.
+- 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만), `network`(화이트리스트 `https://g2-camera-relay.vercel.app`만, 받아쓴 글자만 전송). 개인정보처리방침 초안: `nunchi-hud-rehearsal/store/privacy-policy.md`.
 - `npm run pack`은 모델을 먼저 받고 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다. 패키지는 약 **58MB** — 문서상 실용 상한 약 10MB(넘으면 BLE 설치가 나빠짐, 하드 리밋 아님). 선택지는 docs/evenhub-compliance.md 7절.
 
 ## 한계

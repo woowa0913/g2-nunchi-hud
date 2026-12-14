@@ -2,17 +2,24 @@
   "package_id": "com.woowa0913.nunchihud",
   "edition": "202601",
   "name": "눈치 HUD",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
     {
       "name": "g2-microphone",
-      "desc": "마이크 듣기를 켰을 때만(안경 길게 누르기·메뉴·폰 버튼) G2 안경 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리를 밖으로 보내거나 저장하지 않습니다."
+      "desc": "마이크 듣기를 켰을 때만(안경 길게 누르기·메뉴·폰 버튼) G2 안경 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리는 밖으로 보내거나 저장하지 않습니다."
     },
     {
       "name": "phone-microphone",
-      "desc": "폰 화면에서 '폰 마이크'를 고르고 마이크 듣기를 켰을 때만 폰 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리를 밖으로 보내거나 저장하지 않습니다."
+      "desc": "폰 화면에서 '폰 마이크'를 고르고 마이크 듣기를 켰을 때만 폰 마이크로 상대 말을 듣습니다. 받아쓰기는 이 폰 안에서 하고 소리는 밖으로 보내거나 저장하지 않습니다."
+    },
+    {
+      "name": "network",
+      "desc": "받아쓴 대화 글자(소리 아님)를 AI 해석 중계 서버(g2-camera-relay.vercel.app)로 보내 속뜻과 추천 답을 받습니다. 서버는 글자를 저장하거나 로그에 남기지 않습니다. 연결이 안 되면 폰 안의 규칙으로 해석합니다.",
+      "whitelist": [
+        "https://g2-camera-relay.vercel.app"
+      ]
     }
   ],
   "supported_languages": [

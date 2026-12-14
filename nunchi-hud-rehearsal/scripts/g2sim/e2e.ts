@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
-  ROOT, api, entries, inputUntil, input, lastId, logLines, makePcm, pickMic, playPcm, phone, pngSize, render, sayAloud,
+  ROOT, api, entries, inputUntil, input, lastId, levelPcm, logLines, makePcm, pickMic, playPcm, phone, pngSize, render, sayAloud,
   shot as shotTo, sleep, startApp, waitLog,
 } from './lib'
 
@@ -161,6 +161,57 @@ async function main() {
     await sleep(1200)
     await shot('5b-after-background')
     return `"${r.utterance}" → ${r.top}`
+  })
+
+  // 화자 구분: 같은 받아쓰기 경로에 음량만 다른 PCM을 넣는다. G2 Simulator는 넣은 소리를 약 31dB 줄여 받으므로
+  // (원본 말소리 -15dBFS → 앱 -46dBFS) 상대 = -8dB(앱 약 -54), 착용자 = +12dB+리미터(앱 약 -38)로 넣고 문턱을 -44/-50으로 맞춘다.
+  // 실기기 문턱은 실제 안경 PCM으로 다시 정한다(시뮬레이터 dB는 근거 아님).
+  await step('6. 화자 구분(상대 작게 → 새 추천 / 내가 추천 읽기 크게 → 선택 표시 / 내 말 크게 → 기록만)', async () => {
+    await phone({ type: 'click', selector: '.calib summary' })
+    for (const [sel, v] of [['#calib-me', '-44'], ['#calib-other', '-50']]) {
+      await phone({ type: 'click', selector: sel })
+      await phone({ type: 'text', text: v })
+    }
+    await waitLog(/^NUNCHI_CALIB \{"meAtLeast":-44,"otherAtMost":-50\}/, 0, 5000)
+    if (!entries.some(e => /\[mic\] audioControl\(true, G2 안경 마이크\) → true/.test(e.message))) {
+      await pickMic('glasses')
+      await micOn('G2 안경 마이크')
+    }
+    await inputUntil('down', /^NUNCHI_INPUT reset/)
+    const speakerAfter = async (at: number) => JSON.parse((await waitLog(/^NUNCHI_SPEAKER /, at, 60000)).message.replace(/^NUNCHI_SPEAKER /, ''))
+    const out: string[] = []
+
+    let at = lastId()
+    playPcm(levelPcm(s1, 'pcm-other-quiet', 'volume=-8dB'))
+    const first = await speakerAfter(at)
+    const r1 = render(await waitLog(NEW_UTTERANCE('생각'), at, 30000))
+    if (first.speaker !== 'other') throw new Error(`상대(작게)를 ${first.speaker}로 판정: ${JSON.stringify(first)}`)
+    const reply = String(r1.bottom).split('\n')[0].replace(/^\d+\.\s*/, '').replace(/\s*\([^)]*\)\s*$/, '')
+    await sleep(1000)
+    await shot('6a-other-quiet')
+    out.push(`상대 "${r1.utterance}" → ${first.speaker}/${first.by}, ${r1.source}`)
+
+    at = lastId()
+    playPcm(levelPcm(makePcm(OUT, 'pcm-me-reply', reply), 'pcm-me-reply-loud', 'volume=12dB,alimiter=limit=0.95:level=disabled'))
+    const second = await speakerAfter(at)
+    const r2 = render(await waitLog(/^NUNCHI_RENDER .*"heardWho":"me"/, at, 10000))
+    if (second.speaker !== 'me' || second.by !== 'reply' || Number(r2.selected) !== 0) throw new Error(`추천 1번 읽기를 못 잡음: ${JSON.stringify(second)} selected=${r2.selected}`)
+    if (r2.utterance !== r1.utterance) throw new Error('내 말인데 새로 해석함')
+    await sleep(1000)
+    await shot('6b-me-reads-reply')
+    out.push(`나 "${reply}" 읽기 → me/reply, 1번 줄 선택 표시`)
+
+    at = lastId()
+    playPcm(levelPcm(makePcm(OUT, 'pcm-me-free', '그럼 다음 주에 다시 말씀드릴게요.'), 'pcm-me-free-loud', 'volume=12dB,alimiter=limit=0.95:level=disabled'))
+    const third = await speakerAfter(at)
+    const r3 = render(await waitLog(/^NUNCHI_RENDER .*"heardWho":"(me|unsure)"/, at, 10000).catch(() => entries.filter(e => e.message.startsWith('NUNCHI_RENDER ')).at(-1)!))
+    await sleep(1500)
+    await shot('6c-me-free-loud')
+    const asr = entries.filter(e => e.id > at && /\[mic\] 받아쓰기/.test(e.message)).map(e => e.message.match(/-?\d+(\.\d+)?dBFS/)?.[0])
+    out.push(`나(자유 발화, 크게) → ${third.speaker}/${third.by} (${asr.join(',')}), 추천 ${r3.utterance === r1.utterance ? '그대로' : '바뀜'}`)
+    // 큰 소리 내 말은 나(기록만) 또는 LLM과 엇갈리면 애매(추천 그대로)여야 한다. 상대로 보고 새 추천을 내면 실패
+    if (third.speaker === 'other' || r3.utterance !== r1.utterance) throw new Error(out.join(' · '))
+    return out.join(' · ')
   })
 
   await step('3b-2. 폰 마이크(SDK Phone)도 같은 경로로 받아씀', async () => {

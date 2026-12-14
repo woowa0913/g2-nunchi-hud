@@ -4,6 +4,8 @@
 // 답변은 행동 지침이 아니라 그대로 소리 내어 말할 수 있는 문장이고, 상대 기분이 상하지 않게 쓴다.
 // LLM 키가 없거나 호출이 실패·지연되면 룰 기반 폴백이 같은 형식으로 답한다.
 
+import type { Speaker } from '../hud/speaker'
+
 export type Mode = 'WORK' | 'LOVE'
 
 /** 화면에 보이는 모드 이름 */
@@ -34,6 +36,14 @@ export interface NuanceResult {
   contextTurns: number
   /** 매칭된 룰 id. 룰에 안 걸리면 'unclear' */
   ruleId: string
+  /** LLM이 판단한 마지막 말의 화자. 룰 폴백은 정하지 않는다 */
+  speaker?: Speaker
+}
+
+/** 앞 대화 한 줄과 잠정 화자 */
+export interface ContextTurn {
+  who: Speaker
+  text: string
 }
 
 type Weights = Partial<Record<Emotion, number>>
@@ -362,8 +372,19 @@ export interface DecodeOptions {
   /**
    * 'anthropic'(기본): Anthropic Messages API.
    * 'openai': OpenAI 호환 chat/completions (사내 LLM 게이트웨이 등).
+   * 'relay': 카메라 릴레이 서버의 /api/nunchi. 키는 서버에만 있고 앱은 접근 코드만 보낸다. 프롬프트는 서버가 만든다
    */
-  apiFormat?: 'anthropic' | 'openai'
+  apiFormat?: 'anthropic' | 'openai' | 'relay'
+  /** relay 접근 코드(비공개 베타 코드, OpenAI 키 아님) */
+  relayCode?: string
+  /** 화자 붙은 앞 대화. 있으면 history 대신 쓴다 */
+  turns?: ContextTurn[]
+  /** 음량으로 본 잠정 화자(없으면 null) */
+  hint?: Speaker | null
+  /** 앞 말과의 쉼(ms) */
+  gapMs?: number | null
+  /** 직전에 안경에 보여 준 추천 답 */
+  shownReplies?: string[]
   /** 개발 서버 프록시가 키를 붙여 주는 경우 true. 이때는 apiKey 없이도 LLM을 부른다 */
   keyViaProxy?: boolean
   /** 이 발화보다 앞서 들은 말들(오래된 것부터). LLM 경로에서만 쓰인다 */
@@ -385,7 +406,14 @@ function trimHistory(history: string[] | undefined): string[] {
     .slice(-MAX_CONTEXT_TURNS)
 }
 
-function buildPrompt(transcript: string, mode: Mode, history: string[]): string {
+const WHO: Record<Speaker, string> = { me: '나(착용자)', other: '상대', unsure: '누군지 모름' }
+
+/** 화자 붙은 앞 대화를 프롬프트용 문자열로 */
+export function turnsToHistory(turns: ContextTurn[]): string[] {
+  return turns.map(t => `${WHO[t.who]}: ${t.text}`)
+}
+
+function buildPrompt(transcript: string, mode: Mode, history: string[], hint: Speaker | null = null, gapMs: number | null = null): string {
   const scene = mode === 'WORK' ? '직장·업무 대화' : '소개팅·썸·연인 사이의 대화'
   const examples =
     mode === 'WORK'
@@ -398,6 +426,7 @@ function buildPrompt(transcript: string, mode: Mode, history: string[]): string 
   return [
     `당신은 ${scene}에서 상대가 방금 한 말의 속뜻을 읽어 주는 눈치 코치입니다. 듣는 사람(안경 착용자)이 바로 소리 내어 말할 답을 골라 줍니다.`,
     `아래 순서대로 판단하고, 설명 없이 JSON 객체 하나만 출력하세요.`,
+    `0) speaker: 마이크에는 착용자 자신의 말도 들어옵니다. 마지막 말이 상대면 "other", 착용자면 "me", 판단이 어려우면 "unsure". 앞 대화 흐름과 쉼·음량 힌트를 봅니다.`,
     `1) want: 상대가 지금 이 말로 듣는 사람에게 바라는 것을 한 문장으로 적습니다. 앞 대화가 있으면 반드시 그 흐름에서 읽습니다.`,
     `2) signal: 신호 종류. 말 그대로의 뜻이 진심이면 억지로 숨은 뜻을 만들지 말고 "진심 어린 호감", "직접적인 불만", "솔직한 칭찬"처럼 있는 그대로 적습니다. 참고 예시(${examples})는 실제로 들어맞을 때만 쓰고, 맞지 않으면 직접 이름을 붙입니다.`,
     `3) intent: 속뜻을 16자 이내의 완결된 짧은 말로 (예: "헤어지기 아쉬워요", "사실상 거절이에요"). 길게 풀어 쓰지 않습니다.`,
@@ -405,13 +434,15 @@ function buildPrompt(transcript: string, mode: Mode, history: string[]): string 
     `5) likability: 그 답을 들었을 때 상대의 호감이 몇 퍼센트포인트 오르내릴지 -30~30 정수로 어림합니다. want를 가장 잘 채워 주고 앞 대화 흐름에 가장 잘 맞는 답에 가장 높은 값을 주고, 3개의 값은 서로 다르게 합니다. 화제를 돌리거나 want를 비켜 가는 답은 낮게 줍니다.`,
     `6) emotions: 상대의 감정 분포. 정수이고 합이 100입니다.`,
     `signal, intent, 각 reply의 text는 한국어로 씁니다. 안경 화면이 좁아서 공백 포함 ${MAX_LINE}자를 넘으면 뒤가 잘립니다. 각각 8~16자의 짧은 한 문장으로 끝맺으세요 (예: "저도 더 있고 싶어요" 10자).`,
-    `출력 형식: {"want":"...","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":15}],"emotions":{"긍정":0,"부정":0,"호감":0,"비호감":0,"궁금":0,"확신":0,"적개심":0,"질의":0}}`,
+    `출력 형식: {"speaker":"other","want":"...","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":15}],"emotions":{"긍정":0,"부정":0,"호감":0,"비호감":0,"궁금":0,"확신":0,"적개심":0,"질의":0}}`,
     ...(history.length
       ? [
           `Earlier in this same conversation, oldest first (마이크에 들린 말이라 듣는 사람 자신의 말이 섞여 있을 수 있습니다): ${JSON.stringify(history)}`,
           `감정 퍼센트와 답 3개는 마지막 말 하나가 아니라 위 대화가 흘러온 방향에 맞아야 합니다.`,
         ]
       : [`앞 대화는 없습니다. 마지막 말만 보고 판단하되, 모르는 상황을 지어내지 않습니다.`]),
+    ...(hint ? [`마이크 음량으로 본 잠정 화자: ${WHO[hint]}. 착용자 입이 마이크에 가까워 착용자 말이 훨씬 크게 들리므로 강한 근거입니다. 대화 흐름이 분명히 반대일 때만 뒤집고, 헷갈리면 "unsure".`] : []),
+    ...(gapMs !== null ? [`앞 말과의 쉼: ${(gapMs / 1000).toFixed(1)}초.`] : []),
     `Latest utterance to decode: ${JSON.stringify(transcript)}`,
   ].join('\n')
 }
@@ -438,17 +469,38 @@ function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResu
     source: 'llm',
     contextTurns,
     ruleId: 'llm',
+    ...(obj.speaker === 'me' || obj.speaker === 'other' || obj.speaker === 'unsure' ? { speaker: obj.speaker } : {}),
   }
+}
+
+const RELAY_URL = 'https://g2-camera-relay.vercel.app/api/nunchi'
+
+/** 중계 서버 호출. 서버가 모델 JSON을 { result }로 그대로 돌려준다 */
+async function decodeByRelay(transcript: string, mode: Mode, opts: DecodeOptions, doFetch: typeof fetch, signal: AbortSignal): Promise<NuanceResult | null> {
+  const turns = (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS)
+  const res = await doFetch(opts.apiUrl ?? RELAY_URL, {
+    method: 'POST',
+    signal,
+    headers: { 'content-type': 'application/json', 'x-relay-code': opts.relayCode ?? '' },
+    body: JSON.stringify({ mode, transcript, history: turns, hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] }),
+  })
+  if (!res.ok) {
+    console.warn(`[llm] 중계 응답 ${res.status}`) // 발화 내용은 남기지 않는다
+    return null
+  }
+  const data = (await res.json()) as { result?: unknown }
+  return data.result ? parseLlmJson(JSON.stringify(data.result), mode, turns.length) : null
 }
 
 async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions): Promise<NuanceResult | null> {
   const doFetch = opts.fetchImpl ?? globalThis.fetch
-  if (!doFetch || (!opts.apiKey && !opts.keyViaProxy)) return null
+  if (!doFetch || !llmEnabled(opts)) return null
   const openai = opts.apiFormat === 'openai'
-  const history = trimHistory(opts.history)
+  const history = trimHistory(opts.turns ? turnsToHistory(opts.turns) : opts.history)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1500)
   try {
+    if (opts.apiFormat === 'relay') return await decodeByRelay(transcript, mode, opts, doFetch, controller.signal)
     const res = await doFetch(opts.apiUrl ?? DEFAULT_API_URL, {
       method: 'POST',
       signal: controller.signal,
@@ -464,7 +516,7 @@ async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions):
         model: opts.model ?? DEFAULT_MODEL,
         // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
         ...(openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }),
-        messages: [{ role: 'user', content: buildPrompt(transcript, mode, history) }],
+        messages: [{ role: 'user', content: buildPrompt(transcript, mode, history, opts.hint ?? null, opts.gapMs ?? null) }],
       }),
     })
     if (!res.ok) return null
@@ -488,8 +540,12 @@ async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions):
  * 룰 폴백은 마지막 한 문장만 보고 답한다 (contextTurns = 0).
  */
 /** LLM을 먼저 시도하고, 키 없음·실패·시간 초과·형식 오류면 룰 폴백으로 답한다. 던지지 않는다. */
+function llmEnabled(opts: DecodeOptions): boolean {
+  return Boolean(opts.apiKey || opts.keyViaProxy || (opts.apiFormat === 'relay' && opts.relayCode))
+}
+
 export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
-  if (opts.apiKey || opts.keyViaProxy) {
+  if (llmEnabled(opts)) {
     const llm = await decodeByLlm(transcript, mode, opts)
     if (llm) return llm
   }

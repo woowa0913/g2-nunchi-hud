@@ -3,13 +3,15 @@
 // 소리 출처: 안경 4마이크(AudioInputSource.Glasses, 시작 페이지를 만든 뒤에만) 또는 폰 마이크(AudioInputSource.Phone).
 // 형식은 둘 다 PCM 16kHz s16le mono. 권한은 g2-microphone / phone-microphone.
 import { AudioInputSource, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
+import { toDbfs, type SpeechMeta } from '../hud/speaker'
 import type { DiagStore } from './diag'
 import type { LocalWhisper } from './localWhisper'
 import { cleanTranscript, createSegmenter, frameRms, normalizeGain, pcmBytesToInt16 } from './segmenter'
 
 export interface MicHandlers {
   onInterim: (text: string) => void
-  onFinal: (text: string) => void
+  /** meta = 덩어리 음량·쉼(화자 구분용). 웹 음성 경로에는 없다 */
+  onFinal: (text: string, meta?: SpeechMeta) => void
   onState: (listening: boolean, note?: string) => void
   /** 마이크를 열지 못함 → 다른 경로를 시도해도 된다 */
   onError: (message: string) => void
@@ -53,18 +55,19 @@ export function createSdkMic(
   let silentTimer: ReturnType<typeof setTimeout> | undefined
 
   const segmenter = createSegmenter(
-    pcm => {
-      diag.segment()
+    (pcm, stats) => {
+      const meta: SpeechMeta = { dbfs: toDbfs(stats.voicedRms), peakDbfs: toDbfs(stats.peak), gapMs: stats.gapMs }
+      diag.segment(meta.dbfs)
       handlers.onInterim('(받아쓰는 중…)')
       const t0 = performance.now()
       const sec = (pcm.length / 16000).toFixed(1)
       void whisper.transcribe(normalizeGain(pcm)).then(raw => {
         const ms = Math.round(performance.now() - t0)
         // 실기기 속도 확인용(원문은 남기지 않음)
-        console.info(`[mic] 받아쓰기 ${ms}ms · 말 ${sec}초 · ${raw ? '글자 있음' : '빈 결과'}`)
+        console.info(`[mic] 받아쓰기 ${ms}ms · 말 ${sec}초 · ${meta.dbfs}dBFS · 쉼 ${meta.gapMs ?? '-'}ms · ${raw ? '글자 있음' : '빈 결과'}`)
         const text = cleanTranscript(raw)
         diag.asr(ms, Boolean(text))
-        if (text) handlers.onFinal(text)
+        if (text) handlers.onFinal(text, meta)
         else if (whisper.busy === 0) handlers.onInterim('')
       })
     },

@@ -100,6 +100,13 @@ export function makePcm(dir: string, name: string, text: string): string {
   return pcm
 }
 
+/** 같은 PCM의 음량만 바꾼 사본(화자 구분 시험: 착용자=크게, 상대=작게). filter는 ffmpeg -af 값 */
+export function levelPcm(src: string, name: string, filter: string): string {
+  const out = src.replace(/[^/]+$/, `${name}.pcm`)
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', src, '-af', filter, '-f', 's16le', out])
+  return out
+}
+
 /** PCM을 가상 장치에 틀고, 말 끝을 알리도록 1.5초 무음을 덧붙인다 */
 export function playPcm(pcm: string) {
   const out = ['-f', 'audiotoolbox', '-audio_device_index', BLACKHOLE_INDEX, '-']

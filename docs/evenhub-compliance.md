@@ -20,7 +20,7 @@
 | permissions 배열·desc 1–300자 | 통과(96자·93자) | app.json:8–17 | /docs/ship/packaging |
 | 쓰는 권한만 선언 | 고침 — `phone-microphone` 추가(SDK 폰 마이크 경로가 실제로 씀), `g2-microphone` 유지 | app.json:10,14 · src/asr/sdkMic.ts:99 | /docs/ship/app-submission |
 | supported_languages | 통과(ko) | app.json:18 | /docs/ship/packaging |
-| network 화이트리스트(전체 origin, https) | 해당없음 — 배포본은 네트워크를 안 씀 | vite.config.ts:9–41 | /docs/build/networking |
+| network 화이트리스트(전체 origin, https) | 충족 — `https://g2-camera-relay.vercel.app` 하나(AI 해석 중계). 보내는 것은 받아쓴 글자·화자 추정·쉼뿐, 소리 아님 | app.json, src/services/nuanceEngine.ts(decodeByRelay) | /docs/build/networking |
 | API 키를 .ehpk에 넣지 않음 | 통과 — 빌드 때 `.env`를 안 읽고 `VITE_LLM_API_KEY`를 빈 값으로 고정 | vite.config.ts:10,39–41 | /docs/ship/packaging |
 
 ## 2. 입력·종료·수명 주기
