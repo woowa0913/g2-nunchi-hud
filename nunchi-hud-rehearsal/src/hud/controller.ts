@@ -335,7 +335,7 @@ export function createController(deps: ControllerDeps) {
       const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies: state.result?.replies ?? [] })
       if (mine !== seq) return
       const llm = result.source === 'llm' && !replyOnly ? (result.speaker ?? null) : null
-      settle(decideSpeaker({ replyMatch: null, level, llm }), trimmed, turn, result, mine)
+      settle(decideSpeaker({ replyMatch: null, level, llm, firstTurn: context.length === 0 }), trimmed, turn, result, mine)
     },
   }
 

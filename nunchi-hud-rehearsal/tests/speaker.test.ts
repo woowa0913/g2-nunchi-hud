@@ -40,6 +40,9 @@ describe('speaker 순수 함수', () => {
     expect(decideSpeaker({ replyMatch: null, level: 'me', llm: 'other' })).toEqual({ speaker: 'unsure', by: 'conflict' })
     expect(decideSpeaker({ replyMatch: null, level: 'unsure' })).toEqual({ speaker: 'unsure', by: 'level' })
     expect(decideSpeaker({ replyMatch: null, level: null })).toEqual({ speaker: 'other', by: 'default' })
+    // 대화 첫 줄은 LLM이 흐름 근거가 없어 분명한 음량을 따른다(애매한 음량이면 LLM)
+    expect(decideSpeaker({ replyMatch: null, level: 'other', llm: 'me', firstTurn: true })).toEqual({ speaker: 'other', by: 'level' })
+    expect(decideSpeaker({ replyMatch: null, level: 'unsure', llm: 'me', firstTurn: true })).toEqual({ speaker: 'me', by: 'llm' })
   })
 })
 
