@@ -8,6 +8,13 @@ Even Realities G2 안경용 앱. 대면 대화에서 상대가 방금 한 말의
 - 원본: `BOLD2026-nunchi-hud-PC.zip`(2026-12-14 받음)을 풀어 그대로 옮김. `__MACOSX/`, `.DS_Store`, `node_modules/`, `dist/`, 예행연습 폴더 안의 `.git/`은 제외
 - 제품화 기준: [docs/PRD-제품화.md](docs/PRD-제품화.md) — AI 키를 `.ehpk`에 넣지 않고 중계 서버 방식으로 간다
 
+![시뮬레이터 안경 화면: 회사 모드 완곡한 거절](nunchi-hud-rehearsal/store/screenshots/1-tap.png)
+
+## Even Hub 상태
+
+- 패키지 `com.woowa0913.nunchihud`, 버전 1.0.0, 채널 **beta**(비공개). 공개 심사는 제출하지 않음
+- 폰에 설치: 초대 메일의 베타 테스터 초대를 수락 → Even 앱에서 눈치 HUD 베타 빌드 설치
+
 ## 폴더 구조
 
 ```
@@ -28,7 +35,8 @@ nunchi-hud-rehearsal/    ★ 실제로 돌아가는 G2 앱 (Vite + TypeScript + 
   src/ui.ts              폰(WebView) 화면: 미리보기, 텍스트 입력, 마이크
   src/asr/               브라우저 음성 인식(Chrome), G2 마이크 STT는 미구현 스텁
   tests/                 엔진 단위 테스트 (vitest)
-  store/icon.png         24×24 스토어 아이콘(눈 모양), make_icon.py로 생성
+  store/                 24×24 아이콘(make_icon.py), 스토어 문구, 시뮬레이터 스크린샷
+  e2e-shots-rehearsal-1213/  12/13 예행연습 때 찍은 원본 스크린샷(git 제외)
 ```
 
 ## 실행 방법
@@ -39,6 +47,7 @@ npm ci
 npm test                 # 엔진 단위 테스트
 npm run dev              # http://localhost:5173 (브라우저 미리보기)
 npm run simulate         # 다른 터미널: 공식 evenhub-simulator로 안경 화면
+npm run e2e              # 시뮬레이터 자동 검증 11개 + e2e-shots/에 안경 스크린샷
 ```
 
 - G2 Simulator 런처(`~/orca/projects/g2-simulator`)에서는 앱 목록의 **눈치 HUD**를 고르고 실행

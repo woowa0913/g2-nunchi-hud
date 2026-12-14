@@ -4,3 +4,4 @@ dist
 .env.local
 *.ehpk
 e2e-shots
+e2e-shots-rehearsal-1213
