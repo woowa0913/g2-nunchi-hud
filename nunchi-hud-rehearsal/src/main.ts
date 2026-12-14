@@ -1,5 +1,6 @@
 import './bridgePrivacy' // 반드시 첫 줄: SDK 이벤트 로그에서 원음(PCM)을 막는다
 import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
+import { loadCalib, mountCalib } from './calibUi'
 import { createDiagStore, hudDiagLine, phoneDiagText } from './asr/diag'
 import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
@@ -13,24 +14,40 @@ const LLM_API_KEY = (import.meta.env.VITE_LLM_API_KEY as string | undefined) || 
 declare const __LLM_PROXY__: boolean
 declare const __LLM_MODEL__: string
 declare const __LLM_TIMEOUT_MS__: number
+// 실기기(.ehpk)용: 카메라 릴레이 서버(/api/nunchi)가 키를 대신 붙인다. 앱에는 비공개 베타 접근 코드만 굽는다.
+declare const __RELAY_CODE__: string
 const LLM_PROXY = typeof __LLM_PROXY__ !== 'undefined' && __LLM_PROXY__
-const LLM_ON = LLM_PROXY || Boolean(LLM_API_KEY)
-const LLM_OPTIONS = LLM_PROXY
-  ? { keyViaProxy: true, apiFormat: 'openai' as const, apiUrl: '/llm/chat/completions', model: __LLM_MODEL__, timeoutMs: __LLM_TIMEOUT_MS__ }
-  : { apiKey: LLM_API_KEY }
+const RELAY_CODE = typeof __RELAY_CODE__ !== 'undefined' ? __RELAY_CODE__ : ''
+const LLM_ON = LLM_PROXY || Boolean(RELAY_CODE) || Boolean(LLM_API_KEY)
+// 중계 코드가 있으면 개발 서버에서도 중계를 먼저 쓴다(실기기와 같은 경로로 시험). 사내 게이트웨이는 그다음.
+const LLM_LABEL = RELAY_CODE ? 'AI 중계' : 'LLM'
+// 중계는 Vercel 첫 호출(콜드 스타트)과 모델 응답을 합쳐 5초 넘게 걸릴 수 있다
+const LLM_OPTIONS = RELAY_CODE
+  ? { apiFormat: 'relay' as const, relayCode: RELAY_CODE, timeoutMs: 9000 }
+  : LLM_PROXY
+    ? { keyViaProxy: true, apiFormat: 'openai' as const, apiUrl: '/llm/chat/completions', model: __LLM_MODEL__, timeoutMs: __LLM_TIMEOUT_MS__ }
+    : { apiKey: LLM_API_KEY }
 
 let glasses: Awaited<ReturnType<typeof createGlassesPage>> = null
+const diag = createDiagStore()
+let calib = loadCalib()
 
 const controller = createController({
+  calib: () => calib,
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
-  decode: (transcript, mode, context) => decodeNuance(transcript, mode, { ...LLM_OPTIONS, history: context }),
+  decode: (transcript, mode, context, extra) =>
+    decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies }),
+  onSpeaker: decision => {
+    diag.speaker(decision.speaker)
+    console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
+  },
   render: (view: HudView, state: HudState) => {
     renderPreview(view, state)
     glasses?.render(view)
     // AI를 켰는데 응답이 없어 룰로 해석했으면(게이트웨이 접속 불가·시간 초과) 상태 표시도 사실대로 바꾼다.
     if (LLM_ON && state.result) {
       const ok = state.result.source === 'llm'
-      setStatus(ok ? '안경 연결됨 · LLM' : 'AI 응답 없음 · 룰로 해석', ok ? 'ok' : 'warn')
+      setStatus(ok ? `안경 연결됨 · ${LLM_LABEL}` : 'AI 응답 없음 · 룰로 해석', ok ? 'ok' : 'warn')
     }
     console.log(
       'NUNCHI_RENDER ' +
@@ -40,6 +57,8 @@ const controller = createController({
           utterance: state.utterance,
           source: state.result?.source ?? null,
           ruleId: state.result?.ruleId ?? null,
+          heardWho: state.heardWho ?? null,
+          selected: state.selected ?? -1,
           ...view,
         }),
     )
@@ -47,9 +66,8 @@ const controller = createController({
 })
 
 // 말 → 대화 줄(실시간) → 문장 확정 시 디코딩. 경로(G2 안경 마이크 / SDK 폰 마이크 / 웹 음성)는 micController가 고른다.
-const diag = createDiagStore()
 const mic = createMicController(
-  { hear: t => controller.hear(t), submit: t => void controller.submit(t) },
+  { hear: t => controller.hear(t), submit: (t, meta) => void controller.submit(t, meta) },
   { setMic },
   diag,
 )
@@ -98,6 +116,7 @@ mountUi({
   onMic: () => void mic.toggle(),
   onMicSource: prefer => void mic.setPrefer(prefer),
 })
+mountCalib(document.querySelector('#mic-diag')!, next => (calib = next))
 controller.start()
 
 // 일반 브라우저에는 브리지가 없다. 기다리다 멈추지 않게 시간 제한을 둔다.
@@ -155,7 +174,7 @@ async function startGlasses(b: EvenAppBridge) {
     return
   }
   glasses.render(buildView(controller.state))
-  setStatus(LLM_ON ? '안경 연결됨 · LLM' : '안경 연결됨 · 룰 폴백', 'ok')
+  setStatus(LLM_ON ? `안경 연결됨 · ${LLM_LABEL}` : '안경 연결됨 · 룰 폴백', 'ok')
 }
 
 const startedAt = performance.now()
