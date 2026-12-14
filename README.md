@@ -51,32 +51,36 @@ npm run model            # Whisper base Q5_1(60MB, MIT)을 public/voice/에 받�
 npm test                 # 단위 테스트
 npm run dev              # http://localhost:5173 (브라우저 미리보기)
 npm run simulate         # 다른 터미널: 공식 evenhub-simulator로 안경 화면
-npm run e2e              # 시뮬레이터 자동 검증 14개(룰 폴백) + e2e-shots/에 안경 스크린샷. E2E_LLM=1이면 .env의 LLM 사용
+npm run e2e              # 시뮬레이터 자동 검증 16개(룰 폴백, 길게 누르기·앱 메뉴·두 번 탭 종료 포함) + e2e-shots/에 안경 스크린샷. E2E_LLM=1이면 .env의 LLM 사용
 ```
 
 - G2 Simulator 런처(`~/orca/projects/g2-simulator`)에서는 앱 목록의 **눈치 HUD**를 고르고 실행
-- 안경 조작: **탭** = 예시 문장 4종 순환, **위로 밀기** = 회사 ↔ 연애, **아래로 밀기** = 새 대화(지난 말·문맥 비움).
-  **두 번 탭은 앱에서 쓰지 않습니다** — 실기기에서는 Even 앱이 '뒤로'로 먼저 가져갑니다. 폰 화면 버튼도 같은 이름과 안경 조작을 함께 적어 둡니다.
+- 안경 조작: **탭** = 예시 문장 4종 순환, **위로 밀기** = 회사 ↔ 연애, **아래로 밀기** = 새 대화(지난 말·문맥 비움),
+  **길게 누르기** 또는 **탭 후 길게(앱 메뉴 → 마이크 켜기/끄기)** = 마이크, **두 번 탭** = 시스템 종료 확인 창(`shutDownPageContainer(1)`, 심사 필수).
+  폰 화면 버튼도 같은 이름과 안경 조작을 함께 적어 둡니다.
+- 안경 맨 아래 줄은 **마이크 진단**입니다(아래 '마이크' 참고). Even Hub 문서 점검표는 [docs/evenhub-compliance.md](docs/evenhub-compliance.md).
 - 폰 화면 입력창 = 직접 문장 해석, [마이크 듣기 시작] = 아래 '마이크' 참고
 - 실기기 테스트: `npx evenhub qr --url http://<맥 IP>:5173`
 
 ### 마이크 (키 없음)
 
-[마이크 듣기 시작] 하나로 환경에 맞는 경로를 고릅니다.
+[마이크 듣기 시작](폰) 또는 안경 길게 누르기·앱 메뉴로 켜고 끕니다. Even 앱에서는 폰 화면에서 **안경 마이크 / 폰 마이크**를 고릅니다.
 
 | 환경 | 경로 |
 |---|---|
-| Even 앱(실기기, QR 개발 서버·베타 설치), 공식 evenhub-simulator | **G2 안경 마이크**(SDK `audioControl`, PCM 16kHz) → 말이 0.8초 끊기면 한 덩어리 → **폰 안 Whisper base Q5_1(WASM)** 받아쓰기 → 해석 |
+| Even 앱(실기기, QR 개발 서버·베타 설치), 공식 evenhub-simulator | **SDK 마이크**(`audioControl(true, Glasses)` 기본, 폰 마이크 선택 시 `audioControl(true, Phone)`, PCM 16kHz) → 말이 0.8초 끊기면 한 덩어리 → **폰 안 Whisper base Q5_1(WASM)** 받아쓰기 → 해석 |
 | G2 Simulator 로컬(맥북) 모드 | 웹 음성(G2 Simulator가 넣은 맥 마이크 + SFSpeechRecognizer 대용) |
 | 일반 Chrome | 웹 음성(Web Speech API) |
 
 - Even 앱 WebView는 웹 마이크(`getUserMedia`·Web Speech) 권한을 주지 않습니다. 그래서 실기기에서 예전 코드는 "마이크 권한이 거부됐어요"로 멈췄습니다.
-- 한 경로가 실패하면 다른 경로를 한 번 더 시도하고, 둘 다 안 되면 경로별 이유를 버튼 옆에 그대로 보여 줍니다.
-- 처음 누를 때 모델(60MB)을 읽느라 몇 초 걸립니다. 원음은 메모리에서만 쓰고 지우며 파일·네트워크로 보내지 않습니다.
+- 마이크를 못 열면 다른 SDK 출처(안경↔폰)를 한 번 더 시도하고, 둘 다 안 되면 경로별 이유를 버튼 옆과 안경 진단 줄에 보여 줍니다. Even 앱 안에서는 웹 음성으로 넘어가지 않습니다.
+- 마이크를 먼저 열고 모델(60MB)은 그동안 읽습니다. 처음 한 번 몇 초 걸립니다.
+- **진단 줄**(안경 맨 아래): `안경O 소리738K/0 말1 모델O0.4s 글1/0` = 마이크 열림 → 받은 소리 양/지금 RMS → 말 덩어리 수 → 모델 로드(로딩 중이면 `12s..`) → 받아쓴 횟수/빈 결과. 실패하면 `X 원인`. 폰 화면에는 1~5단계 목록과 원문 오류가 나오고, 앱이 마이크를 켠 채 다시 시작되면 지난 진단을 보여 줍니다. 원음은 메모리에서만 쓰고 지우며 파일·네트워크로 보내지 않습니다.
 - 공식 시뮬레이터 + 가상 마이크로 시험하기:
   ```bash
   LLM_API_URL= npx vite --port 5184 --strictPort
   npx evenhub-simulator "http://localhost:5184/test/simulator/mic.html" --aid "coreaudio:BlackHole2ch_UID" --automation-port 9912
+  # 폰 마이크(SDK) 경로: mic.html?source=phone
   say -v Yuna -a "BlackHole 2ch" "아, 네. 한번 생각해 볼게요."
   ```
 
@@ -96,12 +100,13 @@ npx evenhub promote <version> --to beta
 ```
 
 - **배포 빌드(`vite build`)에는 LLM·STT 설정이 들어가지 않습니다.** `vite.config.ts`가 빌드 때 `.env`를 읽지 않고 `VITE_*` 키를 빈 값으로 고정합니다. 그래서 배포본은 네트워크 권한 없이 룰 폴백으로만 동작합니다.
-- 권한: `g2-microphone`(마이크 듣기를 켰을 때만). 받아쓰기는 폰 안에서 해서 `network`는 없습니다. LLM 중계 서버를 붙일 때 `network`(실제 호스트만 화이트리스트)를 추가합니다.
-- `npm run pack`은 모델을 먼저 받습니다. 패키지는 약 **58MB**(모델 60MB 압축 포함, 이전 베타는 수십 KB). Even Hub 업로드 크기 제한은 미확인(CheckGlass 58MB와 같은 구성).
+- 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만, 쓰는 출처만). 개인정보처리방침 초안: `nunchi-hud-rehearsal/store/privacy-policy.md`. 받아쓰기는 폰 안에서 해서 `network`는 없습니다. LLM 중계 서버를 붙일 때 `network`(실제 호스트만 화이트리스트)를 추가합니다.
+- `npm run pack`은 모델을 먼저 받고 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다. 패키지는 약 **58MB** — 문서상 실용 상한 약 10MB(넘으면 BLE 설치가 나빠짐, 하드 리밋 아님). 선택지는 docs/evenhub-compliance.md 7절.
 
 ## 한계
 
 - G2 마이크 받아쓰기는 공식 시뮬레이터(가상 마이크, 합성 음성)에서만 확인. 맥에서 문장당 약 1~4.5초. 실제 G2 음량·폰 속도·인식률은 실기기 확인 필요
 - 말 덩어리 문턱(`src/asr/segmenter.ts`의 `minRms` 등)은 시뮬레이터 음량 기준. 실기기에서 잘 안 잡히면 이 값을 조정
 - 배포본은 룰 기반 해석만 함(미리 준비한 패턴 밖의 말은 "신호 불명확")
-- 실기기(G2)에서 마이크·조작은 아직 확인하지 않음. 시뮬레이터로만 확인
+- 실기기(a545743)에서 안경 마이크 받아쓰기가 HUD에 안 뜬다는 보고. 원인 미확정 → 진단 줄로 다음 실기기 시험에서 멈춘 단계 확인
+- 두 번 탭 종료 확인 창·길게 누르기·앱 메뉴·폰 마이크는 시뮬레이터로만 확인(시뮬레이터 0.9.5는 종료 확인 창 대신 빈 화면)
