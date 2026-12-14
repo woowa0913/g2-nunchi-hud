@@ -208,7 +208,7 @@ export const RULES: Rule[] = [
   {
     id: 'love-someday',
     mode: 'LOVE',
-    pattern: /다음에 (봐|보자|봬)|나중에 연락|연락할게|언제 한\s?번 (봐|보자)/,
+    pattern: /다음에 (봐|보자|봬)|시간 (되면|나면|날 때) (봐|보자|봬|연락)|나중에 연락|연락할게|언제 한\s?번 (봐|보자)/,
     signal: '기약 없는 약속',
     intent: '다음이 없을 수 있어요',
     replies: ["오늘 정말 즐거웠어요", "토요일 어때요?", "연락 기다릴게요"],
@@ -330,7 +330,9 @@ function mergeWeights(a: Weights, b: Weights): Weights {
 /** 룰 기반 디코딩. 네트워크·키 없이 항상 동작한다. */
 export function decodeByRule(transcript: string, mode: Mode): NuanceResult {
   const text = (transcript ?? '').trim()
-  const rule = RULES.find(r => r.mode === mode && r.pattern.test(text))
+  // 받아쓰기는 띄어쓰기가 흔들린다("검토 해볼게요"). 공백을 뺀 문장으로도 한 번 더 맞춰 본다.
+  const compact = text.replace(/\s+/g, '')
+  const rule = RULES.find(r => r.mode === mode && (r.pattern.test(text) || r.pattern.test(compact)))
   if (rule) {
     return {
       signal: clampLine(rule.signal, UNCLEAR[mode].signal),
