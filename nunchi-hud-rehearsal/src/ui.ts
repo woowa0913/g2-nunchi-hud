@@ -55,11 +55,11 @@ export function mountUi(handlers: UiHandlers) {
       </div>
       <pre id="mic-diag" class="mic-diag" aria-label="마이크 진단"></pre>
       <div class="buttons">
-        <button id="btn-tap" type="button">예시 문장<small>안경: 탭</small></button>
-        <button id="btn-mode" type="button">회사↔연애<small>안경: 위로 밀기</small></button>
-        <button id="btn-reset" type="button">새 대화<small>안경: 아래로 밀기</small></button>
+        <button id="btn-tap" type="button">탭(시작·예시·데모)<small>안경: 탭</small></button>
+        <button id="btn-mode" type="button">모드 선택·다음 모드<small>안경: 두 번 탭 / 밀기</small></button>
+        <button id="btn-reset" type="button">새 대화<small>대화 기록 비움</small></button>
       </div>
-      <p class="help">안경 조작 · ${GLASSES_HELP.next} · ${GLASSES_HELP.mode} · ${GLASSES_HELP.reset} · ${GLASSES_HELP.mic} · ${GLASSES_HELP.exit}</p>
+      <p class="help">안경 조작 · ${GLASSES_HELP.menu} · ${GLASSES_HELP.next} · ${GLASSES_HELP.mic} · ${GLASSES_HELP.back} · ${GLASSES_HELP.exit}</p>
     </main>
   `
   topEl = app.querySelector('#hud-top')!

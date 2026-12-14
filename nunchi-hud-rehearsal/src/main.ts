@@ -1,39 +1,32 @@
 import './bridgePrivacy' // 반드시 첫 줄: SDK 이벤트 로그에서 원음(PCM)을 막는다
 import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { loadCalib, mountCalib } from './calibUi'
-import { createDiagStore, hudDiagLine, phoneDiagText } from './asr/diag'
+import { createAppFlow, type AppFlow, type FlowInput } from './hud/appFlow'
+import { createDemo, demoVoiceAvailable, macSay } from './hud/demo'
+import { createDiagStore, hudDiagLine } from './asr/diag'
+import { startDiagPainter } from './asr/diagPainter'
 import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
 import { createGlassesPage } from './glasses/render'
-import { buildView, createController, type HudState, type HudView } from './hud/controller'
+import { menuView } from './hud/modes'
+import { createController, type HudState, type HudView } from './hud/controller'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
 
-const LLM_API_KEY = (import.meta.env.VITE_LLM_API_KEY as string | undefined) || undefined
-// 사내 LLM 게이트웨이(OpenAI 호환)는 개발 서버 프록시(/llm)로 부른다. 키는 프록시가 붙이므로 브라우저에 실리지 않는다.
-declare const __LLM_PROXY__: boolean
-declare const __LLM_MODEL__: string
-declare const __LLM_TIMEOUT_MS__: number
-// 실기기(.ehpk)용: 카메라 릴레이 서버(/api/nunchi)가 키를 대신 붙인다. 앱에는 비공개 베타 접근 코드만 굽는다.
-declare const __RELAY_CODE__: string
-const LLM_PROXY = typeof __LLM_PROXY__ !== 'undefined' && __LLM_PROXY__
-const RELAY_CODE = typeof __RELAY_CODE__ !== 'undefined' ? __RELAY_CODE__ : ''
-const LLM_ON = LLM_PROXY || Boolean(RELAY_CODE) || Boolean(LLM_API_KEY)
-// 중계 코드가 있으면 개발 서버에서도 중계를 먼저 쓴다(실기기와 같은 경로로 시험). 사내 게이트웨이는 그다음.
-const LLM_LABEL = RELAY_CODE ? 'AI 중계' : 'LLM'
-// 중계는 Vercel 첫 호출(콜드 스타트)과 모델 응답을 합쳐 5초 넘게 걸릴 수 있다
-const LLM_OPTIONS = RELAY_CODE
-  ? { apiFormat: 'relay' as const, relayCode: RELAY_CODE, timeoutMs: 9000 }
-  : LLM_PROXY
-    ? { keyViaProxy: true, apiFormat: 'openai' as const, apiUrl: '/llm/chat/completions', model: __LLM_MODEL__, timeoutMs: __LLM_TIMEOUT_MS__ }
-    : { apiKey: LLM_API_KEY }
+import { LLM_LABEL, LLM_ON, LLM_OPTIONS } from './services/llmConfig'
 
 let glasses: Awaited<ReturnType<typeof createGlassesPage>> = null
 const diag = createDiagStore()
 let calib = loadCalib()
+let bridge: EvenAppBridge | null = null
+// 화면 흐름(모드 선택 ↔ 대화). 컨트롤러보다 늦게 만들어지므로 늦게 묶는다.
+let flow: AppFlow | null = null
+const inMenu = () => flow?.screen === 'menu'
 
 const controller = createController({
   calib: () => calib,
+  // 데모는 맥 스피커 하나에서 두 역할이 나와 음량 차이가 없다 → 추천 일치만 내 말
+  speakerPolicy: () => (flow?.mode.demo ? 'replyOnly' : 'full'),
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
   decode: (transcript, mode, context, extra) =>
     decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies }),
@@ -42,6 +35,7 @@ const controller = createController({
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
   },
   render: (view: HudView, state: HudState) => {
+    if (inMenu()) return // 모드 선택 화면이 떠 있는 동안 대화 화면을 그리지 않는다
     renderPreview(view, state)
     glasses?.render(view)
     // AI를 켰는데 응답이 없어 룰로 해석했으면(게이트웨이 접속 불가·시간 초과) 상태 표시도 사실대로 바꾼다.
@@ -72,52 +66,66 @@ const mic = createMicController(
   diag,
 )
 
-// 진단은 오디오마다 바뀌므로 1초에 한 번만 그린다(안경 BLE 큐를 막지 않게).
-// WebView가 모델을 읽다 메모리 부족으로 죽으면 페이지가 새로 뜬다. 그래서 마지막 진단을 남겨 두고 다음 실행 때 보여 준다.
-const LAST_DIAG_KEY = 'nunchi.lastMicDiag'
-let lastDiag = ''
-try {
-  lastDiag = localStorage.getItem(LAST_DIAG_KEY) ?? ''
-} catch {
-  // 저장소를 못 쓰는 환경이면 지난 진단 없이 시작한다
-}
-function paintDiag() {
-  const d = diag.value
-  glasses?.renderDiag(hudDiagLine(d))
-  const idle = d.open === 'off' && !d.error && !d.modelError && d.chunks === 0
-  if (idle) {
-    if (lastDiag) setDiag(`지난 실행의 마지막 진단(마이크를 켠 채 앱이 다시 시작됨):\n${lastDiag}`)
-    return
-  }
-  const text = phoneDiagText(d)
-  setDiag(text)
-  try {
-    // 웹 음성(브라우저·G2 Simulator 맥 마이크)은 모델을 읽지 않아 페이지가 죽을 일이 없으므로 남기지 않는다.
-    const webSpeech = d.source === 'web' || d.source === 'mac'
-    if (webSpeech || (d.open === 'off' && !d.error && !d.modelError)) localStorage.removeItem(LAST_DIAG_KEY) // 정상으로 끔
-    else localStorage.setItem(LAST_DIAG_KEY, text)
-  } catch {
-    // 무시: 진단 보조 기능
-  }
-}
-setInterval(paintDiag, 1000)
-diag.subscribe(() => queueMicrotask(paintDiag))
+startDiagPainter(diag, line => glasses?.renderDiag(line), setDiag)
 
 function newConversation() {
   controller.newConversation()
   setStatus('새 대화 시작 · 문맥 비움', 'ok')
 }
 
+const demo = createDemo({
+  say: macSay,
+  state: () => controller.state,
+  note: text => {
+    setStatus(text, 'ok')
+    console.log('NUNCHI_DEMO ' + text)
+  },
+})
+
+/** 데모 시작 전: 마이크가 열리고 (SDK 경로면) 받아쓰기 모델이 준비될 때까지, 최대 40초 */
+async function waitMicReady() {
+  const end = Date.now() + 40000
+  while (Date.now() < end) {
+    const d = diag.value
+    const webReady = (d.source === 'web' || d.source === 'mac') && d.open === 'on'
+    if (webReady || (d.open === 'on' && d.model === 'ready')) return
+    await new Promise(r => setTimeout(r, 300))
+  }
+}
+
+flow = createAppFlow({
+  controller,
+  mic,
+  demo,
+  showMenu: view => {
+    renderPreview(view, controller.state)
+    glasses?.render(view)
+    console.log('NUNCHI_MENU ' + JSON.stringify(view))
+  },
+  demoAvailable: () => demoVoiceAvailable(),
+  waitMicReady,
+  notice: text => controller.hear(text),
+  exitConfirm: () => {
+    // 루트(모드 선택) 두 번 누르기 = 시스템 종료 확인 창(심사 필수). 사용자가 확인하면 SYSTEM_EXIT_EVENT가 온다.
+    console.log('NUNCHI_EXIT_CONFIRM')
+    void bridge?.shutDownPageContainer(1).catch(err => console.warn('shutDownPageContainer 실패:', err))
+  },
+  log: line => console.log(line),
+})
+const appFlow = flow
+const FLOW_INPUT: Partial<Record<string, FlowInput>> = { next: 'tap', mode: 'up', reset: 'down', 'exit-confirm': 'double', mic: 'mic', resume: 'resume' }
+
 mountUi({
-  onTap: () => void controller.tap(),
-  onMode: () => void controller.toggleMode(),
+  onTap: () => void appFlow.handle('tap'),
+  // 폰 버튼: 모드 선택 화면이면 다음 모드, 대화 중이면 모드 선택으로
+  onMode: () => void appFlow.handle(appFlow.screen === 'menu' ? 'down' : 'double'),
   onSubmit: text => void controller.submit(text),
   onReset: newConversation,
   onMic: () => void mic.toggle(),
   onMicSource: prefer => void mic.setPrefer(prefer),
 })
 mountCalib(document.querySelector('#mic-diag')!, next => (calib = next))
-controller.start()
+appFlow.start()
 
 // 일반 브라우저에는 브리지가 없다. 기다리다 멈추지 않게 시간 제한을 둔다.
 async function connectBridge(timeoutMs: number): Promise<EvenAppBridge | null> {
@@ -133,7 +141,8 @@ async function connectBridge(timeoutMs: number): Promise<EvenAppBridge | null> {
 }
 
 async function startGlasses(b: EvenAppBridge) {
-  glasses = await createGlassesPage(b, buildView(controller.state), hudDiagLine(diag.value))
+  bridge = b
+  glasses = await createGlassesPage(b, menuView(appFlow.menuIndex), hudDiagLine(diag.value))
   // 폰 마이크(SDK)는 시작 페이지 없이도 되므로 브리지만 있으면 붙이고, 오디오를 받으려고 구독도 항상 한다.
   mic.attachBridge(b, glasses !== null)
   setMicSourceVisible(true, glasses !== null, mic.simSpeech, mic.prefer)
@@ -145,16 +154,9 @@ async function startGlasses(b: EvenAppBridge) {
     const action = toGlassesAction(event)
     if (action === 'none' || !fresh(action)) return
     console.log('NUNCHI_INPUT ' + action)
-    if (action === 'resume') void mic.recover()
-    else if (action === 'next') void controller.tap()
-    else if (action === 'mode') void controller.toggleMode()
-    else if (action === 'reset') newConversation()
-    else if (action === 'mic') void mic.toggle()
-    // 루트 페이지 두 번 누르기 = 시스템 종료 확인 창(심사 필수). 사용자가 확인하면 SYSTEM_EXIT_EVENT가 온다.
-    else if (action === 'exit-confirm') {
-      console.log('NUNCHI_EXIT_CONFIRM')
-      void b.shutDownPageContainer(1).catch(err => console.warn('shutDownPageContainer 실패:', err))
-    } else cleanup()
+    const input = FLOW_INPUT[action]
+    if (input) void appFlow.handle(input)
+    else cleanup()
   })
   function cleanup() {
     if (cleanedUp) return
@@ -166,14 +168,14 @@ async function startGlasses(b: EvenAppBridge) {
   // 폰 잠금·백그라운드 뒤 WebView가 돌아오면 끊긴 마이크를 다시 연다(안경 쪽 복귀는 위 'resume').
   document.addEventListener('visibilitychange', () => {
     console.log('NUNCHI_VISIBILITY ' + document.visibilityState)
-    if (document.visibilityState === 'visible') void mic.recover()
+    if (document.visibilityState === 'visible') void appFlow.handle('resume')
   })
 
   if (!glasses) {
     setStatus('안경 화면을 만들지 못함 · 폰 미리보기', 'warn')
     return
   }
-  glasses.render(buildView(controller.state))
+  glasses.render(menuView(appFlow.menuIndex))
   setStatus(LLM_ON ? `안경 연결됨 · ${LLM_LABEL}` : '안경 연결됨 · 룰 폴백', 'ok')
 }
 
