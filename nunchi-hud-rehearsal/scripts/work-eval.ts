@@ -32,7 +32,7 @@ async function openShare() {
 }
 const fetchImpl: typeof fetch = (u, init) => fetch(u, cookie ? { ...init, headers: { ...(init?.headers as Record<string, string>), cookie } } : init)
 
-interface TurnRow { text: string; firstMs: number | null; fullMs: number; source: string; replies: string[]; styles: string[]; badge: string; picked: string }
+interface TurnRow { text: string; firstMs: number | null; fullMs: number; source: string; replies: string[]; styles: string[]; badge: string; picked: string; judged: string }
 interface Run { situation: string; scenario: 'skip' | 'asked'; target: ReplyStyle; truth: { partner?: string; place?: string }; turns: TurnRow[]; partnerAt: number | null; placeAt: number | null; final: { partner: string | null; place: string | null; style: string | null }; distinctBeforeLock: boolean; sameAfterLock: boolean | null; notes: string }
 
 async function runDialogue(d: (typeof dialogues)[number], scenario: Run['scenario'], target: ReplyStyle): Promise<Run> {
@@ -68,7 +68,7 @@ async function runDialogue(d: (typeof dialogues)[number], scenario: Run['scenari
     // 착용자: 목표 유형의 추천을 읽는다(확정 뒤에는 가장 추천하는 줄)
     const index = lockedBefore ? Math.max(0, r.likability.indexOf(Math.max(...r.likability))) : Math.max(0, styles.indexOf(target))
     const picked = r.replies[index]
-    run.turns.push({ text: turn.text, firstMs: early ? Math.round(early - t0) : null, fullMs, source: r.aiFailed ? 'rule(AI 실패)' : r.source, replies: r.replies, styles: (r.styles ?? []).map(s => s ?? '-'), badge: c.state.badge ?? '', picked })
+    run.turns.push({ text: turn.text, firstMs: early ? Math.round(early - t0) : null, fullMs, source: r.aiFailed ? 'rule(AI 실패)' : r.source, replies: r.replies, styles: (r.styles ?? []).map(s => s ?? '-'), badge: c.state.badge ?? '', picked, judged: r.work ? `${r.work.partner ?? ''}${r.work.partnerSure ? '!' : '?'} ${r.work.place ?? ''}${r.work.placeSure ? '!' : '?'}` : '' })
     await c.submit(picked)
     await sleep(1200) // 중계 분당 한도 아래로
   }
@@ -126,7 +126,7 @@ async function main() {
     ...runs.flatMap(r => [
       `## ${r.situation} [${r.scenario === 'skip' ? '질문 건너뜀' : '질문 답함'}] 목표 ${STYLE_LABEL[r.target]}`,
       `정답 ${r.truth.partner}/${r.truth.place} → 최종 ${r.final.partner}(${r.partnerAt ?? '-'}턴)/${r.final.place}(${r.placeAt ?? '-'}턴), 유형 ${r.final.style ?? '-'}, 메모 "${r.notes}"`,
-      ...r.turns.map((t, i) => `${i + 1}. "${t.text}" → [${t.badge}] ${t.replies.map((x, j) => `${j + 1}) ${x}(${t.styles[j] ?? '-'})`).join(' ')} ⇒ 읽음 "${t.picked}" · 첫 ${t.firstMs ?? '-'}ms/다듬 ${t.fullMs}ms`),
+      ...r.turns.map((t, i) => `${i + 1}. "${t.text}" → [${t.badge}] ${t.replies.map((x, j) => `${j + 1}) ${x}(${t.styles[j] ?? '-'})`).join(' ')} ⇒ 읽음 "${t.picked}" · 판단 ${t.judged || '-'} · 첫 ${t.firstMs ?? '-'}ms/다듬 ${t.fullMs}ms`),
       '',
     ]),
   ]

@@ -70,6 +70,25 @@ describe('상대·자리 판단 일정', () => {
     expect(c.partner).toBe('client')
   })
 
+  it('확신 없는 짐작도 같은 값이 두 번 연속이면 채택하고, 정해진 칸은 짐작으로 바꾸지 않는다', () => {
+    const c = createWorkCoach()
+    const turn = (j: Parameters<typeof c.absorb>[0]) => {
+      c.request()
+      c.absorb(j)
+      c.otherTurn()
+    }
+    turn({ place: 'meeting', placeSure: false })
+    expect(c.place).toBeNull()
+    turn({ place: 'report', placeSure: false })
+    expect(c.place).toBeNull()
+    turn({ place: 'report', placeSure: false })
+    expect(c.place).toBe('report')
+    turn({ place: 'chat', placeSure: false }) // 4턴(재판단): 짐작만으로는 바꾸지 않는다
+    turn({ place: 'chat', placeSure: false })
+    turn({ place: 'chat', placeSure: false })
+    expect(c.place).toBe('report')
+  })
+
   it('착용자가 고른 값은 AI가 2번 연속 분명히 다르게 볼 때만 바꾼다', () => {
     const c = createWorkCoach()
     c.choose('partner', 'boss')

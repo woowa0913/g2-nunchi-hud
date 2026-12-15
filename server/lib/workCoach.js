@@ -72,12 +72,13 @@ function workFullLines(ctx) {
     ...[ctx.partner && PARTNER_TONE[ctx.partner], ctx.place && PLACE_TONE[ctx.place]].filter(Boolean).map(t => `- ${t}`),
     unknownLine(ctx),
     styleLine(ctx, false),
+    '유형을 지키되 각 reply는 8~16자 한 문장(20자를 넘으면 안경에서 잘린다).',
     ctx.notes ? `앞에서 기억해 둔 핵심(창에서 밀려난 말 포함): ${JSON.stringify(ctx.notes)}. 이 약속·마감과 어긋나는 답을 쓰지 않는다.` : '',
     'memo: 상대 요청·마감·약속처럼 계속 기억할 핵심을 앞 핵심과 합쳐 40자 이내로(없으면 "").',
     ...(ctx.judge
       ? [
-          'partner: 상대가 착용자에게 누구인지 "boss"(상사) | "peer"(동료) | "junior"(후배) | "client"(고객) | "unknown". 호칭·지시·보고 관계·말투, 착용자가 고른 답의 격식으로 판단. partner_sure: 근거가 분명하면 true, 짐작이면 false.',
-          'place: 지금 자리 "meeting"(회의) | "1on1" | "report"(보고) | "negotiation"(협상) | "chat"(잡담) | "unknown". place_sure도 같은 방식. 근거가 약하면 "unknown".',
+          'partner: 상대가 착용자에게 누구인지 "boss"(상사) | "peer"(동료) | "junior"(후배) | "client"(고객) | "unknown". 단서: 일을 맡기거나 마감·결론을 요구하고 평가하면 boss, "선배님" 호칭·허락 구하기·고민 털어놓기면 junior, "저희/그쪽"·가격·계약·납품 얘기면 client, 편한 하소연·잡담·같이 하자는 말이면 peer. 착용자가 고른 답의 격식도 근거. 이런 단서가 하나라도 분명하면 partner_sure=true, 단서가 없을 때만 "unknown".',
+          'place: 지금 자리 "meeting"(회의) | "1on1" | "report"(보고) | "negotiation"(협상) | "chat"(잡담) | "unknown". 단서: 안건·회의 진행·여럿에게 하는 말이면 meeting, 결론·근거·승인을 묻는 보고면 report, 가격·조건·계약 줄다리기면 negotiation, 둘만의 고민·면담이면 1on1, 커피·일상·하소연이면 chat. place_sure도 같은 방식.',
         ]
       : []),
     `회사 추가 필드: replies 항목마다 "style", 객체에 "memo"${ctx.judge ? ', "partner", "partner_sure", "place", "place_sure"' : ''}.`,
@@ -92,6 +93,7 @@ function workFastLines(ctx) {
     `${knownLine(ctx)}${tone ? ` ${tone}.` : ''}`,
     ctx.partner && ctx.place ? '' : '상대·자리를 모르면 무난한 존댓말, 답 3개의 격식을 서로 다르게.',
     styleLine(ctx, true),
+    '각 reply는 8~16자.',
     ctx.notes ? `기억할 핵심: ${JSON.stringify(ctx.notes)}` : '',
     'replies 항목마다 "style"("pro"|"listen"|"bond")을 붙인다.',
   ].filter(Boolean)
