@@ -5,6 +5,7 @@ const { config } = require('./config')
 const { getStore } = require('./store')
 const { nunchiRoute } = require('./nunchi')
 const { sttTokenRoute, sttBatchRoute } = require('./stt')
+const { ttsRoute } = require('./tts')
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -46,6 +47,7 @@ const routes = {
   'POST /api/nunchi': async (store, req) => nunchiRoute(store, await readBody(req)),
   'POST /api/nunchi-stt-token': async store => sttTokenRoute(store),
   'POST /api/nunchi-stt': async (store, req) => sttBatchRoute(store, await readBody(req)),
+  'POST /api/nunchi-tts': async (store, req) => ttsRoute(store, await readBody(req)),
 }
 
 function sameCode(given, expected) {
