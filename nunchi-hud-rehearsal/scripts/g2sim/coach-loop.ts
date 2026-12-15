@@ -25,9 +25,9 @@ const BLACKHOLE_INDEX = process.env.BLACKHOLE_INDEX ?? '1'
 mkdirSync(OUT, { recursive: true })
 
 export const DIALOGS: Record<'work' | 'love' | 'parent', { menu: string[]; lines: string[] }> = {
-  // 메뉴: 회사 → 일잘러 / 연애 / 육아
+  // 메뉴: 회사(시작 질문은 말이 들어오면 건너뜀) / 연애 / 육아
   work: {
-    menu: ['click', 'click'],
+    menu: ['click'],
     lines: [
       '이번 주 금요일까지 보고서 가능할까요?',
       '아, 네. 한번 생각해 볼게요.',
@@ -66,6 +66,10 @@ export interface Row {
   who: string
   replies: string[]
   reasons: string
+  /** 회사 모드: 상단 표시·추천별 유형·상대/자리/유형 상태 */
+  badge?: string
+  styles?: string[]
+  work?: unknown
 }
 const rows: Row[] = []
 const stamp = new Map<number, number>() // 콘솔 번호 → 받은 시각
@@ -130,10 +134,12 @@ export async function speak(mode: string, role: 'other' | 'me', text: string, i:
       const at = stamp.get(e.id) ?? Date.now()
       if (row.sttMs === null && /^\[mic\] 받아쓰기/.test(e.message)) row.sttMs = at - tEnd
       if (!e.message.startsWith('NUNCHI_RENDER ') || row.sttMs === null) continue
-      const r = render(e) as unknown as { analyzing: boolean; heardText: string; heardWho: string; source: string; stage: string | null; replies: string[]; reasons?: string[]; aiFailed: boolean }
+      const r = render(e) as unknown as { analyzing: boolean; heardText: string; heardWho: string; source: string; stage: string | null; replies: string[]; reasons?: string[]; aiFailed: boolean; badge?: string | null; styles?: string[]; work?: unknown }
       if (r.analyzing || !r.heardText || r.heardText === prevHeard) continue
       row.heard = r.heardText
       row.who = r.heardWho
+      if (r.badge) row.badge = r.badge
+      if (r.work) row.work = r.work
       if (row.sttMs === null) row.sttMs = at - tEnd
       if (r.heardWho !== 'other') {
         if (row.firstMs === null) row.firstMs = at - tEnd
@@ -144,6 +150,7 @@ export async function speak(mode: string, role: 'other' | 'me', text: string, i:
       row.stage = r.stage ?? '-'
       row.replies = r.replies
       row.reasons = (r.reasons ?? []).join(' / ')
+      if (r.styles?.length) row.styles = r.styles
       if (r.stage === 'full' || r.source === 'rule') row.fullMs = at - tEnd
     }
     if (row.fullMs !== null || (row.firstMs !== null && row.who !== 'other')) break
@@ -184,7 +191,7 @@ export async function enterMode(menu: string[], demo = false, mic: 'mac' | 'glas
     await input(a)
     await sleep(500)
   }
-  await waitLog(/^NUNCHI_SCREEN chat/, 0, 8000).catch(() => {})
+  await waitLog(/^NUNCHI_SCREEN (chat|ask)/, 0, 8000).catch(() => {})
   // 데모는 맥 스피커로 두 역할을 읽으므로 맥 마이크로 듣는다. 나머지는 가상 장치 → SDK 안경 마이크 → ElevenLabs
   await pickMic(mic)
   await sleep(2500) // 마이크 열고 받아쓰기 연결 미리 받기
