@@ -13,6 +13,8 @@ const MAX_QUEUE = 2
 const defaultWorker = () => new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' })
 
 export interface LocalWhisper {
+  /** false면 폰 안 받아쓰기가 없는 가벼운 배포판(noWhisper.ts) */
+  readonly available?: false
   /** 모델을 미리 읽는다. 실패하면 이유 문장으로 reject */
   warmUp(): Promise<void>
   /** 받아쓴 글자. 실패하거나 버려지면 빈 문자열 */

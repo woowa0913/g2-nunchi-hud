@@ -156,14 +156,15 @@ npm run corpus -- --engine rules --judge off
 
 ```bash
 cd nunchi-hud-rehearsal
-npm run pack                                     # 빌드 + nunchi-hud.ehpk
-npx evenhub upload nunchi-hud.ehpk -m "변경점"     # 버전 올린 뒤
+npm run pack:lite                                # Whisper 뺀 가벼운 판 + nunchi-hud-lite.ehpk (스토어 업로드용, 약 0.2MB)
+npx evenhub upload nunchi-hud-lite.ehpk -m "변경점" # 버전 올린 뒤
 npx evenhub promote <version> --to beta
 ```
 
 - **배포 빌드(`vite build`)에는 LLM 키가 들어가지 않습니다.** `VITE_*` 키는 빈 값으로 고정되고, `NUNCHI_ACCESS_CODE`(중계 접근 코드)만 구워집니다. 배포본은 중계 AI로 해석하고 실패하면 룰 폴백.
 - 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만), `network`(화이트리스트 `https://g2-nunchi-coach.vercel.app`, `https://api.elevenlabs.io`, `wss://api.elevenlabs.io`). 말소리는 받아쓰기를 위해 ElevenLabs로, 받아쓴 글자는 해석을 위해 OpenAI로 갑니다. 개인정보처리방침: https://g2-nunchi-coach.vercel.app/privacy (요약 `nunchi-hud-rehearsal/store/privacy-policy.md`).
-- `npm run pack`은 모델을 먼저 받고 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다. 패키지는 약 **58MB** — 문서상 실용 상한 약 10MB(넘으면 BLE 설치가 나빠짐, 하드 리밋 아님). 선택지는 docs/evenhub-compliance.md 7절.
+- 스토어 업로드는 `npm run pack:lite`(오너 결정 2026-12-15): `NUNCHI_LITE=1`이면 `src/asr/localWhisper.ts`를 `noWhisper.ts`로 바꿔 끼우고 `public/`(음성 모델)을 빼서 패키지가 약 0.2MB입니다. 대신 ElevenLabs 실시간·일괄 받아쓰기가 둘 다 실패하면 폰 안 받아쓰기 없이 안경에 "받아쓰기 연결이 안 돼요 · 다시 말해 주세요"를 띄웁니다.
+- `npm run pack`(Whisper 포함, 약 58MB)은 개발·비교용으로 남깁니다. 개발 서버·G2 Simulator는 그대로 Whisper 폴백을 씁니다. 두 판 모두 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다.
 
 ## 한계
 
