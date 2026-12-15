@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DIALOGS, poll, speak, type Row } from './coach-loop'
-import { AUDIO_INPUT, ROOT, api, entries, input, lastId, pickMic, shot, sleep, waitLog } from './lib'
+import { AUDIO_INPUT, RAW, ROOT, api, entries, input, lastId, pickMic, shot, sleep, waitLog } from './lib'
 import { ttsPcm } from './tts-cache'
 
 const args = process.argv.slice(2)
@@ -85,9 +85,9 @@ async function answerAsk(labels: string[]) {
 const p50 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 
 async function main() {
-  await waitIdle()
-  await api('/api/start', { appId: 'nunchi-hud', ref: REF, mode: 'local', audioInput: AUDIO_INPUT, follow: false })
-  for (const end = Date.now() + 300_000; ; ) {
+  if (!RAW) await waitIdle()
+  if (!RAW) await api('/api/start', { appId: 'nunchi-hud', ref: REF, mode: 'local', audioInput: AUDIO_INPUT, follow: false })
+  for (const end = Date.now() + 300_000; !RAW; ) {
     const st = await api<{ status: string; error: string | null }>('/api/state')
     if (st.status === 'running') break
     if (st.status === 'error') throw new Error(`앱 실행 실패: ${st.error}`)
@@ -123,11 +123,11 @@ async function main() {
   const errors = entries.filter(e => e.level === 'error' && !/Flutter Bridge|ShadowTimers/.test(e.message)).map(e => e.message.slice(0, 200))
   writeFileSync(join(OUT, 'rows.json'), JSON.stringify({ summary, rows, errors }, null, 2))
   console.log(JSON.stringify(summary))
-  await api('/api/stop', {})
+  if (!RAW) await api('/api/stop', {})
 }
 
 void main().catch(async e => {
   console.error(e instanceof Error ? e.message : e)
-  await api('/api/stop', {}).catch(() => {})
+  if (!RAW) await api('/api/stop', {}).catch(() => {})
   process.exit(1)
 })
