@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { failedCriteria, unjudgedTurns } from '../replay/conversation'
+import { sampleConversations } from '../replay/sampleConversations'
 import { createSampleSource } from '../replay/sampleSource'
 import { findings, repliesOf, usedReplies } from '../replay/summary'
 import { REPLY_CRITERIA } from '../scripts/evaluation/judge'
@@ -9,6 +10,11 @@ import { MAX_LINE, MODE_LABEL, PROMPT_PROFILE, type Mode } from '../src/services
 const now = new Date('2000-01-31T12:00:00Z')
 
 describe('예시 대화', () => {
+  it('대화마다 이름이 달라 서로 덮어쓰지 않는다', () => {
+    const ids = sampleConversations(now).map(({ id }) => id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
   it('앱에 있는 모드와 항목을 빠짐없이 쓰고, 안경에 들어가는 길이만 보여 준다', async () => {
     const conversations = await createSampleSource(now).list()
     expect(new Set(conversations.map(({ mode }) => mode))).toEqual(new Set(Object.keys(MODE_LABEL) as Mode[]))

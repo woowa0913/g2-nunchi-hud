@@ -4,12 +4,18 @@ import type { CapturedAnswer, CapturedTurn, CaptureHeader } from '../src/capture
 import type { SpeakerDecision } from '../src/hud/speaker'
 import { decodeByRule, type Mode, type NuanceResult } from '../src/services/nuanceEngine'
 import { lastShownAnswer, type StoredRecord, type TurnJudgment } from './conversation'
+import { EXCHANGES } from './sampleExchanges'
 import type { Sample } from './sampleSource'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const RELAY = 'AI 중계'
 
 export function sampleConversations(now: Date): Sample[] {
+  return [...detailedConversations(now), ...weeklyConversations(now)]
+}
+
+/** 화면이 다루는 상태를 하나씩 담은 짧은 대화 */
+function detailedConversations(now: Date): Sample[] {
   return [
     sample({ daysAgo: 24, mode: 'WORK', label: '일잘러', engine: '룰', scored: true }, now, [
       byRule('검토해 볼게요.', { reviews: {} }),
@@ -74,6 +80,68 @@ export function sampleConversations(now: Date): Sample[] {
       heard('거기 좋아요!', { signal: '반가움', intent: '마음에 들어 해요', replies: ['그럼 거기로 가요', '몇 시에 볼까요?', '저도 좋아해요'], ms: [600, 1900] }),
     ]),
   ]
+}
+
+/** 모드마다 주별로 어떻게 달라지는지. 오래된 주부터 */
+interface Story {
+  label: string
+  /** 잘못 나온 답의 수 */
+  flawed: number[]
+  /** AI가 답하지 못한 문장 수 */
+  failed: number[]
+  /** 추천을 말한 횟수 */
+  spoken: number[]
+  /** 첫 답까지 걸린 시간(초) */
+  firstAnswer: number[]
+  /** 문장 수. 0이면 그 주에는 기록이 없다 */
+  sentences: number[]
+}
+
+const STORIES: Record<Mode, Story> = {
+  WORK: { label: '일잘러', flawed: [5, 5, 4, 4, 3, 2, 2, 1], failed: [2, 2, 1, 1, 1, 0, 0, 0], spoken: [2, 2, 3, 3, 4, 4, 5, 5], firstAnswer: [1.9, 1.8, 1.6, 1.5, 1.3, 1.1, 1.0, 0.9], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
+  LOVE: { label: '썸·연인', flawed: [4, 3, 4, 3, 3, 2, 3, 2], failed: [2, 1, 1, 2, 1, 0, 1, 0], spoken: [1, 1, 3, 2, 3, 4, 3, 4], firstAnswer: [2.0, 1.9, 1.7, 1.8, 1.4, 1.2, 1.1, 1.0], sentences: [12, 6, 12, 12, 12, 12, 12, 12] },
+  BLIND_DATE: { label: '소개팅', flawed: [5, 5, 0, 5, 4, 5, 3, 3], failed: [2, 2, 0, 1, 1, 1, 0, 0], spoken: [1, 2, 0, 2, 2, 1, 3, 3], firstAnswer: [2.1, 1.9, 0, 1.6, 1.5, 1.4, 1.1, 1.1], sentences: [12, 12, 0, 12, 12, 12, 12, 12] },
+  COUPLE: { label: '오래된 연인', flawed: [6, 5, 6, 5, 3, 3, 2, 2], failed: [1, 2, 2, 1, 1, 1, 0, 0], spoken: [1, 1, 2, 2, 4, 3, 4, 5], firstAnswer: [1.9, 1.9, 1.8, 1.6, 1.4, 1.2, 1.2, 1.0], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
+  // 육아는 채점 기준이 없고, 룰 답도 준비되지 않아 AI 실패를 넣지 않는다
+  PARENT: { label: '육아', flawed: [0, 0, 0, 0, 0, 0, 0, 0], failed: [0, 0, 0, 0, 0, 0, 0, 0], spoken: [2, 3, 2, 4, 3, 5, 5, 6], firstAnswer: [2.0, 1.8, 1.8, 1.5, 1.4, 1.3, 1.1, 1.0], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
+}
+
+/** 모드별 흐름을 보여 줄 만큼 주마다 하나씩 만든 긴 대화 */
+function weeklyConversations(now: Date): Sample[] {
+  return (Object.keys(STORIES) as Mode[]).flatMap((mode, modeIndex) => {
+    const { label, sentences, ...story } = STORIES[mode]
+    return sentences.flatMap((count, week) => {
+      if (!count) return []
+      const weeksAgo = sentences.length - 1 - week
+      const lines = weeklyLines(mode, week, { count, flawed: story.flawed[week], failed: story.failed[week], spoken: story.spoken[week], firstAnswerMs: Math.round(story.firstAnswer[week] * 1000), reviewed: weeksAgo > 0 })
+      return [sample({ daysAgo: weeksAgo * 7 + 1 + modeIndex / 8, mode, label, engine: RELAY, scored: mode !== 'PARENT' }, now, lines)]
+    })
+  })
+}
+
+function weeklyLines(mode: Mode, week: number, plan: { count: number; flawed: number; failed: number; spoken: number; firstAnswerMs: number; reviewed: boolean }): Line[] {
+  const all = EXCHANGES[mode]
+  const exchanges = all.map((_, i) => all[(i + week * 5) % all.length]).slice(0, plan.count)
+  const flawed = exchanges.filter(({ flaw }) => flaw).slice(0, plan.flawed)
+  const good = exchanges.filter(exchange => !flawed.includes(exchange))
+  const failed = good.slice(0, plan.failed)
+  const spokenAfter = good.slice(plan.failed, plan.failed + plan.spoken)
+  return exchanges.flatMap((exchange, i) => {
+    const { text, flaw, ...reading } = exchange
+    if (failed.includes(exchange)) {
+      const missed = decodeByRule(text, mode).ruleId === 'unclear'
+      return [aiFailed(text, missed ? { finds: ['meaning'], reason: 'AI가 답하지 못해 속뜻을 찾지 못했습니다.', reviews: plan.reviewed ? { meaning: true } : {} } : { reviews: {} })]
+    }
+    const early = plan.firstAnswerMs - 200 + (i * 137) % 400
+    const ms: Reading['ms'] = [early, early + 1500 + (i * 211) % 500]
+    if (flawed.includes(exchange)) {
+      const { criterion, reason, ...wrong } = flaw!
+      return [heard(text, { ...reading, ...wrong, ms }, { finds: [criterion], reason, reviews: plan.reviewed ? { [criterion]: (i + week) % 5 !== 0 } : {} })]
+    }
+    const line = heard(text, { ...reading, ms })
+    const reply = (i + week) % reading.replies.length
+    return spokenAfter.includes(exchange) ? [line, spoken(reading.replies[reply], reply)] : [line]
+  })
 }
 
 interface Line {

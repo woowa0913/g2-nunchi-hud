@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { StoredConversation, StoredTurn } from '../replay/conversation'
-import { METRICS, mondayOf, weeklyTrends } from '../replay/trends'
-import { decodeByRule } from '../src/services/nuanceEngine'
+import { createSampleSource } from '../replay/sampleSource'
+import { METRICS, mondayOf, STEADY_COUNT, weeklyTrends } from '../replay/trends'
+import { decodeByRule, PROMPT_PROFILE, type Mode } from '../src/services/nuanceEngine'
 
 // 2000-01-31은 월요일
 const now = new Date(2000, 0, 31, 12)
@@ -57,5 +58,20 @@ describe('주별 흐름', () => {
     expect(METRICS.aiFailed.value(week!.summary)).toBe(50)
     const [rulesOnly] = work([conversation(now, [rule])])
     expect(METRICS.aiFailed.value(rulesOnly!.summary)).toBeNull()
+  })
+})
+
+describe('예시 주별 대화', () => {
+  it('모든 모드에 여섯 주가 넘는 값이 있고, 빈 주와 문장이 적은 주도 보여 준다', async () => {
+    const { modes } = weeklyTrends(await createSampleSource(now).list(), now)
+    const steadyWeeks = (mode: Mode, metric: keyof typeof METRICS) => modes.find(series => series.mode === mode)!.weeks
+      .filter(week => week && METRICS[metric].value(week.summary) !== null && METRICS[metric].count(week.summary) >= STEADY_COUNT).length
+    for (const { mode } of modes) {
+      for (const metric of ['firstAnswer', 'used', 'aiFailed'] as const) expect(steadyWeeks(mode, metric)).toBeGreaterThan(6)
+      if (PROMPT_PROFILE[mode]) expect(steadyWeeks(mode, 'score')).toBeGreaterThan(5)
+    }
+    const scored = modes.flatMap(({ weeks }) => weeks)
+    expect(scored.some(week => week && week.summary.judged > 0 && week.summary.judged < STEADY_COUNT)).toBe(true)
+    expect(scored).toContain(null)
   })
 })

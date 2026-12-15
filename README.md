@@ -106,7 +106,7 @@ npm run corpus -- --engine rules --judge off
 - "모드별 흐름"은 눈치 점수, 첫 답까지 걸린 시간, 말한 추천, AI 응답 없음이 주마다 어떻게 달라지는지 모드별로 보여 줍니다.
   한 주의 문장을 모두 모아 계산하고 데모 대화는 뺍니다. 문장이 적은 주는 속이 빈 점으로 표시합니다
 - `http://localhost:5173/replay/?sample`은 지어낸 예시 대화로 같은 화면을 보여 줍니다. 저장하거나 보내지 않고, 실제 기록과 섞이지 않습니다.
-  화면에 새 상태를 더하면 `replay/sampleConversations.ts`에도 예시를 더합니다.
+  화면에 새 상태를 더하면 `replay/sampleConversations.ts`에도 예시를 더합니다. 주별 예시의 문장은 `replay/sampleExchanges.ts`에 있습니다
 - 실제 대화에는 정답이 없어 눈치 점수는 `npm run corpus`의 품질 지수와 비교하지 않습니다
 - `.env`의 `LLM_*` 게이트웨이를 켜면 개발 서버가 맥에서만 열려 폰으로는 기록할 수 없습니다
 - 기록한 대화는 저장소나 시험에 넣지 않습니다. 문제를 찾으면 지어낸 문장을 `tests/corpus/dialogues.ts`에 적습니다
