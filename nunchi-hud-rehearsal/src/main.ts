@@ -3,12 +3,12 @@ import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hu
 import { loadCalib, mountCalib } from './calibUi'
 import { createAppFlow, type AppFlow, type FlowInput } from './hud/appFlow'
 import { createDemo, demoVoiceAvailable, macSay } from './hud/demo'
-import { createDiagStore, hudDiagLine } from './asr/diag'
+import { createDiagStore } from './asr/diag'
 import { startDiagPainter } from './asr/diagPainter'
 import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
 import { createGlassesPage } from './glasses/render'
-import { menuView } from './hud/modes'
+import { createConversationPresenter } from './hud/conversation'
 import { createController, type HudState, type HudView } from './hud/controller'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
@@ -26,12 +26,18 @@ let bridge: EvenAppBridge | null = null
 let flow: AppFlow | null = null
 const inMenu = () => flow?.screen === 'menu'
 
+const chat = createConversationPresenter((frame, state) => {
+  renderPreview(frame, state)
+  glasses?.render(frame)
+})
+
 const controller = createController({
   calib: () => calib,
   // 데모는 맥 스피커 하나에서 두 역할이 나와 음량 차이가 없다 → 추천 일치만 내 말
   speakerPolicy: () => (flow?.mode.demo ? 'replyOnly' : 'full'),
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
   decode: (transcript, mode, context, extra) =>
+    flow?.mode.decode?.(transcript, mode, context, extra) ??
     decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly }),
   onSpeaker: decision => {
     diag.speaker(decision.speaker)
@@ -39,8 +45,7 @@ const controller = createController({
   },
   render: (view: HudView, state: HudState) => {
     if (inMenu()) return // 모드 선택 화면이 떠 있는 동안 대화 화면을 그리지 않는다
-    renderPreview(view, state)
-    glasses?.render(view)
+    chat.update(view, state)
     // AI를 켰는데 응답이 없어 룰로 해석했으면(게이트웨이 접속 불가·시간 초과) 상태 표시도 사실대로 바꾼다.
     if (LLM_ON && state.result) {
       const ok = state.result.source === 'llm'
@@ -65,12 +70,16 @@ const controller = createController({
 // 말 → 대화 줄(실시간) → 문장 확정 시 디코딩. 경로(G2 안경 마이크 / SDK 폰 마이크 / 웹 음성)는 micController가 고른다.
 const mic = createMicController(
   { hear: t => controller.hear(t), submit: (t, meta) => void controller.submit(t, meta) },
-  { setMic },
+  { setMic(listening, note, disabled) {
+    setMic(listening, note, disabled)
+    const status = listening ? (note.includes('모델 준비') ? '준비 중' : '듣는 중') : '마이크 꺼짐'
+    chat.setStatus(status)
+  } },
   diag,
   CLOUD_STT_ON ? createCloudStt({ relay: createRelayStt({ relayBase: RELAY_BASE, relayCode: RELAY_CODE }) }) : undefined,
 )
 
-startDiagPainter(diag, line => glasses?.renderDiag(line), setDiag)
+startDiagPainter(diag, () => {}, setDiag)
 
 function newConversation() {
   controller.newConversation()
@@ -109,11 +118,14 @@ flow = createAppFlow({
   },
   mic,
   demo,
+  scroll: chat.scroll,
   showMenu: view => {
+    chat.reset()
     renderPreview(view, controller.state)
     glasses?.render(view)
     console.log('NUNCHI_MENU ' + JSON.stringify(view))
   },
+  demoEnabled: () => document.querySelector<HTMLInputElement>("#demo-mode")?.checked ?? false,
   demoAvailable: () => demoVoiceAvailable(),
   waitMicReady,
   notice: text => controller.hear(text),
@@ -129,11 +141,12 @@ const FLOW_INPUT: Partial<Record<string, FlowInput>> = { next: 'tap', mode: 'up'
 
 mountUi({
   onTap: () => void appFlow.handle('tap'),
-  // 폰 버튼: 모드 선택 화면이면 다음 모드, 대화 중이면 모드 선택으로
-  onMode: () => void appFlow.handle(appFlow.screen === 'menu' ? 'down' : 'double'),
-  onSubmit: text => void controller.submit(text),
+  onMode: () => void appFlow.handle('down'),
+  onUp: () => void appFlow.handle('up'),
+  onBack: () => void appFlow.handle('double'),
+  onSubmit: text => { if (!inMenu()) void controller.submit(text) },
   onReset: newConversation,
-  onMic: () => void mic.toggle(),
+  onMic: () => void appFlow.handle('mic'),
   onMicSource: prefer => void mic.setPrefer(prefer),
 })
 mountCalib(document.querySelector('#mic-diag')!, next => (calib = next))
@@ -154,7 +167,7 @@ async function connectBridge(timeoutMs: number): Promise<EvenAppBridge | null> {
 
 async function startGlasses(b: EvenAppBridge) {
   bridge = b
-  glasses = await createGlassesPage(b, menuView(appFlow.menuIndex), hudDiagLine(diag.value))
+  glasses = await createGlassesPage(b, appFlow.menu())
   // 폰 마이크(SDK)는 시작 페이지 없이도 되므로 브리지만 있으면 붙이고, 오디오를 받으려고 구독도 항상 한다.
   mic.attachBridge(b, glasses !== null)
   setMicSourceVisible(true, glasses !== null, mic.simSpeech, mic.prefer)
@@ -187,7 +200,8 @@ async function startGlasses(b: EvenAppBridge) {
     setStatus('안경 화면을 만들지 못함 · 폰 미리보기', 'warn')
     return
   }
-  glasses.render(menuView(appFlow.menuIndex))
+  if (inMenu()) glasses.render(appFlow.menu())
+  else chat.refresh()
   setStatus(LLM_ON ? `안경 연결됨 · ${LLM_LABEL}` : '안경 연결됨 · 룰 폴백', 'ok')
 }
 

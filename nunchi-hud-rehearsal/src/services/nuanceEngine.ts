@@ -7,10 +7,10 @@
 import { decodeTwoStage } from './relayDecode'
 import type { Speaker } from '../hud/speaker'
 
-export type Mode = 'WORK' | 'LOVE'
+export type Mode = 'WORK' | 'LOVE' | 'PARENT'
 
 /** 화면에 보이는 모드 이름 */
-export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애' }
+export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애', PARENT: '육아' }
 
 export const EMOTIONS = ['긍정', '부정', '호감', '비호감', '궁금', '확신', '적개심', '질의'] as const
 export type Emotion = (typeof EMOTIONS)[number]
@@ -20,6 +20,7 @@ export const MAX_LINE = 20
 export const REPLY_COUNT = 3
 
 export interface NuanceResult {
+  suggestion?: import('../hud/conversation').Suggestion
   signal: string
   intent: string
   /** 상대에게 그대로 말할 수 있는 답변 대안 3가지 (기분 상하지 않게) */
@@ -243,6 +244,7 @@ export const RULES: Rule[] = [
 ]
 
 const UNCLEAR: Record<Mode, Pick<NuanceResult, 'signal' | 'intent' | 'replies' | 'likability'>> = {
+  PARENT: { signal: '', intent: '육아 모드 준비 중', replies: [], likability: [] },
   WORK: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["네, 그렇군요", "조금 더 말씀해 주세요", "제가 이해한 게 맞을까요?"], likability: [5, 10, 10] },
   LOVE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["그렇구나, 더 듣고 싶어요", "그때 기분이 어땠어요?", "제가 잘 이해한 걸까요?"], likability: [10, 10, 5] },
 }
@@ -532,7 +534,8 @@ function llmEnabled(opts: DecodeOptions): boolean {
 }
 
 export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
-  if (!llmEnabled(opts)) return decodeByRule(transcript, mode)
+  // 육아 담당자가 별도 decode를 연결하기 전까지 다른 모드 프롬프트로 보내지 않는다.
+  if (mode === 'PARENT' || !llmEnabled(opts)) return decodeByRule(transcript, mode)
   const llm =
     opts.apiFormat === 'relay'
       ? await decodeTwoStage(

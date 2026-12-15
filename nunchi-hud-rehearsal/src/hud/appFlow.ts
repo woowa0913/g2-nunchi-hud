@@ -13,8 +13,10 @@ export interface FlowDeps {
   mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
   demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
   /** 모드 선택 화면을 안경·폰에 그린다 */
+  scroll?: (delta: number) => void
   showMenu: (view: HudView) => void
   /** 데모 음성(맥 G2 Simulator)을 쓸 수 있는가 */
+  demoEnabled?: () => boolean
   demoAvailable: () => Promise<boolean>
   /** 데모 시작 전 마이크·모델 준비를 기다린다 */
   waitMicReady: () => Promise<void>
@@ -27,7 +29,16 @@ export interface FlowDeps {
 export function createAppFlow(deps: FlowDeps) {
   let screen: 'menu' | 'chat' = 'menu'
   let index = 0
-  let current: AppMode = APP_MODES[0]
+  let root = 0
+  let parent: AppMode | undefined
+  let current = { ...APP_MODES[0], demo: false }
+  const menu = () => menuView(index, parent)
+  const show = () => deps.showMenu(menu())
+  function upLevel() {
+    parent = undefined
+    index = root
+    show()
+  }
   let generation = 0
 
   const log = (s: string) => deps.log?.(s)
@@ -40,7 +51,9 @@ export function createAppFlow(deps: FlowDeps) {
   }
 
   async function startDemo(mine: number) {
-    if (!(await deps.demoAvailable())) {
+    const available = await deps.demoAvailable()
+    if (mine !== generation) return
+    if (!available) {
       deps.notice('맥 G2 Simulator 연결 필요 (데모 음성)')
       return
     }
@@ -50,13 +63,22 @@ export function createAppFlow(deps: FlowDeps) {
   }
 
   async function enter() {
-    current = APP_MODES[index]
+    const group = APP_MODES[root]
+    if (!parent && group.children?.length) {
+      parent = group
+      index = 0
+      show()
+      return
+    }
+    const choice = parent?.children?.[index]
+    const demo = group.mode !== 'PARENT' && !!deps.demoEnabled?.()
+    current = { ...group, ...choice, key: group.key + (choice ? '/' + choice.key : '') + (demo ? '-demo' : ''), demo }
     screen = 'chat'
     const mine = ++generation
     log(`NUNCHI_SCREEN chat ${current.key}`)
-    deps.controller.enter(current.mode, current.demo)
+    deps.controller.enter(current.mode, current.demo, choice?.label)
     await micOn()
-    if (current.demo) await startDemo(mine)
+    if (mine === generation && current.demo) await startDemo(mine)
   }
 
   async function backToMenu() {
@@ -64,7 +86,7 @@ export function createAppFlow(deps: FlowDeps) {
     deps.demo.stop()
     screen = 'menu'
     log('NUNCHI_SCREEN menu')
-    deps.showMenu(menuView(index))
+    show()
     await micOff()
   }
 
@@ -72,23 +94,25 @@ export function createAppFlow(deps: FlowDeps) {
     get screen() {
       return screen
     },
-    get mode(): AppMode {
+    menu,
+    get mode() {
       return current
     },
     get menuIndex() {
       return index
     },
     start() {
-      deps.showMenu(menuView(index))
+      show()
       log('NUNCHI_SCREEN menu')
     },
     async handle(input: FlowInput) {
       if (screen === 'menu') {
         if (input === 'up' || input === 'down') {
-          index = moveMenu(index, input === 'up' ? -1 : 1)
-          deps.showMenu(menuView(index))
+          index = moveMenu(index, input === 'up' ? -1 : 1, parent?.children?.length)
+          if (!parent) root = index
+          show()
         } else if (input === 'tap') await enter()
-        else if (input === 'double') deps.exitConfirm()
+        else if (input === 'double') parent ? upLevel() : deps.exitConfirm()
         return
       }
       if (input === 'double') return backToMenu()
@@ -104,7 +128,7 @@ export function createAppFlow(deps: FlowDeps) {
         }
         return deps.controller.tap()
       }
-      // 대화 중 위/아래 밀기는 무시한다
+      if (input === 'up' || input === 'down') deps.scroll?.(input === 'up' ? -1 : 1)
     },
   }
 }

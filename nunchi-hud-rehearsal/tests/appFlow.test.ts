@@ -6,7 +6,7 @@ import { createDemo, DEMO_SCRIPTS } from '../src/hud/demo'
 import { APP_MODES, menuView, moveMenu } from '../src/hud/modes'
 import { decodeByRule } from '../src/services/nuanceEngine'
 
-function setup(opts: { demoOk?: boolean } = {}) {
+function setup(opts: { demoOk?: boolean; demo?: boolean } = {}) {
   const log: string[] = []
   const menus: HudView[] = []
   const mic = {
@@ -30,6 +30,7 @@ function setup(opts: { demoOk?: boolean } = {}) {
     mic,
     demo: demo as FlowDeps['demo'],
     showMenu: v => menus.push(v),
+    demoEnabled: () => !!opts.demo,
     demoAvailable: async () => opts.demoOk ?? true,
     waitMicReady: async () => {},
     notice: t => notices.push(t),
@@ -41,11 +42,11 @@ function setup(opts: { demoOk?: boolean } = {}) {
 }
 
 describe('모드 선택 화면', () => {
-  it('4개 모드, 위/아래로 돌며 고른 줄이 밝다', () => {
-    expect(APP_MODES.map(m => m.label)).toEqual(['회사', '연애', '회사(데모)', '연애(데모)'])
-    expect(moveMenu(0, -1)).toBe(3)
-    expect(moveMenu(3, 1)).toBe(0)
-    for (let i = 0; i < 4; i++) {
+  it('3개 모드, 위/아래로 돌며 고른 줄이 밝다', () => {
+    expect(APP_MODES.map(m => m.label)).toEqual(['회사', '연애', '육아'])
+    expect(moveMenu(0, -1)).toBe(2)
+    expect(moveMenu(2, 1)).toBe(0)
+    for (let i = 0; i < 3; i++) {
       const v = menuView(i)
       const lines = v.bottom.split('\n')
       expect(lines).toHaveLength(3)
@@ -69,10 +70,28 @@ describe('모드 선택 화면', () => {
 })
 
 describe('대화 화면', () => {
+  it('육아는 바로 진입하고 두 번 탭하면 같은 줄로 돌아온다', async () => {
+    const { flow, controller, mic } = setup()
+    await flow.handle('up')
+    await flow.handle('tap')
+    expect(flow.screen).toBe('chat')
+    expect(controller.state.mode).toBe('PARENT')
+    expect(mic.listening).toBe(true)
+    await flow.handle('tap')
+    await flow.handle('double')
+    expect(flow.menu().best).toBe(2)
+    expect(mic.listening).toBe(false)
+  })
+
   it('밀기로 모드가 바뀌지 않고, 두 번 탭은 모드 선택으로(마이크 끔), 다시 들어가면 마이크 켬', async () => {
     const { flow, mic, controller, exits } = setup()
     flow.start()
     await flow.handle('tap')
+    expect(flow.menu().heard).toContain('회사')
+    expect(mic.listening).toBe(false)
+    await flow.handle('down')
+    await flow.handle('tap')
+    expect(flow.mode.key).toBe('work/listen')
     await flow.handle('up')
     await flow.handle('down')
     expect(controller.state.mode).toBe('WORK')
@@ -81,6 +100,11 @@ describe('대화 화면', () => {
     expect(exits()).toBe(0)
     expect(flow.screen).toBe('menu')
     expect(mic.listening).toBe(false)
+    expect(flow.menu().best).toBe(1)
+    await flow.handle('double')
+    expect(flow.menu().best).toBe(0)
+    expect(exits()).toBe(0)
+    await flow.handle('tap')
     await flow.handle('tap')
     expect(mic.listening).toBe(true)
   })
@@ -88,6 +112,7 @@ describe('대화 화면', () => {
   it('길게 = 마이크 끄기/켜기, 복귀하면 되살리고 꺼져 있었으면 다시 켬', async () => {
     const { flow, mic } = setup()
     flow.start()
+    await flow.handle('tap')
     await flow.handle('tap')
     await flow.handle('mic')
     expect(mic.listening).toBe(false)
@@ -97,21 +122,20 @@ describe('대화 화면', () => {
   })
 
   it('데모 모드: 들어가면 데모 시작, 탭 = 다시 시작, 맥 연결 없으면 안내', async () => {
-    const a = setup()
+    const a = setup({ demo: true })
     a.flow.start()
-    await a.flow.handle('down')
-    await a.flow.handle('down')
     await a.flow.handle('tap')
-    expect(a.flow.mode.key).toBe('work-demo')
+    await a.flow.handle('tap')
+    expect(a.flow.mode.key).toBe('work/pro-demo')
     expect(a.demo.starts).toEqual(['WORK'])
     await a.flow.handle('tap')
     expect(a.demo.starts).toEqual(['WORK', 'WORK'])
     await a.flow.handle('double')
     expect(a.demo.stops).toBeGreaterThan(0)
 
-    const b = setup({ demoOk: false })
+    const b = setup({ demoOk: false, demo: true })
     b.flow.start()
-    await b.flow.handle('up')
+    await b.flow.handle('down')
     await b.flow.handle('tap')
     expect(b.flow.mode.key).toBe('love-demo')
     expect(b.demo.starts).toEqual([])

@@ -80,3 +80,14 @@ describe('컨트롤러: 분석 중 → 빠른 답 → 다듬은 답', () => {
     expect(view.top).toMatch(/^AI 응답 없음 · /)
   })
 })
+
+describe('공용 대화 HUD 상태 줄', () => {
+  it('분석 중과 AI 응답 없음을 마이크 상태 대신 보여 준다', async () => {
+    const { conversation } = await import('../src/hud/conversation')
+    const base = { mode: 'WORK' as const, utterance: 'x', live: '', history: [], context: [], notice: null, demoIndex: -1 }
+    expect(conversation({ ...base, result: null, analyzing: true }, '듣는 중', 0).status).toBe('AI 분석 중…')
+    const failed = { ...decodeByRule('아, 네… 한번 생각해 볼게요.', 'WORK'), aiFailed: true }
+    expect(conversation({ ...base, result: failed }, '듣는 중', 0).status).toBe('AI 응답 없음 · 규칙 답')
+    expect(conversation({ ...base, result: decodeByRule('네', 'WORK') }, '듣는 중', 0).status).toBe('듣는 중')
+  })
+})

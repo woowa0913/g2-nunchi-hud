@@ -1,3 +1,5 @@
+import { drawIcon } from './glasses/icons'
+import { drawHud } from './glasses/menuCanvas'
 // 폰/브라우저 쪽 화면. 576×288 HUD 미리보기 + 텍스트 입력 + 버튼.
 // 시뮬레이터가 안 뜰 때 이 화면이 시연 폴백이 된다.
 
@@ -7,6 +9,8 @@ import type { HudState, HudView } from './hud/controller'
 
 export interface UiHandlers {
   onTap: () => void
+  onUp: () => void
+  onBack: () => void
   onMode: () => void
   onSubmit: (text: string) => void
   onMic: () => void
@@ -30,10 +34,11 @@ export function mountUi(handlers: UiHandlers) {
   app.innerHTML = `
     <main class="panel">
       <header>
-        <h1>눈치코치</h1>
+        <h1><canvas id="brand" width="64" height="64" aria-hidden="true"></canvas>눈치코치</h1>
         <div id="status" class="status">연결 중…</div>
       </header>
       <section class="hud" aria-live="polite">
+        <canvas id="menu-preview"></canvas>
         <div id="hud-heard" class="zone zone-heard"></div>
         <div id="hud-top" class="zone zone-top"></div>
         <div id="hud-mid" class="zone zone-mid"></div>
@@ -55,13 +60,17 @@ export function mountUi(handlers: UiHandlers) {
       </div>
       <pre id="mic-diag" class="mic-diag" aria-label="마이크 진단"></pre>
       <div class="buttons">
-        <button id="btn-tap" type="button">탭(시작·예시·데모)<small>안경: 탭</small></button>
-        <button id="btn-mode" type="button">모드 선택·다음 모드<small>안경: 두 번 탭 / 밀기</small></button>
+        <button id="btn-up" type="button">위로 밀기</button>
+        <button id="btn-mode" type="button">아래로 밀기</button>
+        <button id="btn-tap" type="button">탭</button>
+        <button id="btn-back" type="button">두 번 탭</button>
         <button id="btn-reset" type="button">새 대화<small>대화 기록 비움</small></button>
       </div>
+      <label><input type="checkbox" id="demo-mode"> 회사·연애 진입 시 맥 음성 데모 실행</label>
       <p class="help">안경 조작 · ${GLASSES_HELP.menu} · ${GLASSES_HELP.next} · ${GLASSES_HELP.mic} · ${GLASSES_HELP.back} · ${GLASSES_HELP.exit}</p>
     </main>
   `
+  drawIcon(app.querySelector<HTMLCanvasElement>('#brand')!.getContext('2d')!, 'brand', 0, 0, 64, '#69e990')
   topEl = app.querySelector('#hud-top')!
   midEl = app.querySelector('#hud-mid')!
   bottomEl = app.querySelector('#hud-bottom')!
@@ -85,6 +94,8 @@ export function mountUi(handlers: UiHandlers) {
     input.value = ''
   })
   app.querySelector('#btn-tap')!.addEventListener('click', handlers.onTap)
+  app.querySelector('#btn-up')!.addEventListener('click', handlers.onUp)
+  app.querySelector('#btn-back')!.addEventListener('click', handlers.onBack)
   app.querySelector('#btn-mode')!.addEventListener('click', handlers.onMode)
   app.querySelector('#btn-reset')!.addEventListener('click', handlers.onReset)
   injectStyles()
@@ -122,6 +133,11 @@ export function setDiag(text: string) {
 
 export function renderPreview(view: HudView, state: HudState) {
   if (!topEl) return
+  topEl.parentElement!.classList.toggle('menu', !!view.menu || !!view.conversation)
+  if (view.menu || view.conversation) drawHud(document.querySelector<HTMLCanvasElement>('#menu-preview')!, view, true)
+  for (const id of ['btn-reset','btn-mic','say-input']) {
+    document.querySelector<HTMLButtonElement>('#' + id)!.disabled = !!view.menu
+  }
   topEl.textContent = view.top
   midEl.textContent = view.mid
   // 답변을 한 줄씩 그리고, 호감도가 가장 높은 줄만 진하게 표시한다.
@@ -134,6 +150,7 @@ export function renderPreview(view: HudView, state: HudState) {
     }),
   )
   hudHeardEl.textContent = view.heard
+  if (view.menu) { heardEl.textContent = ''; return }
   const r = state.result
   const source = !r
     ? ''
@@ -153,7 +170,8 @@ function injectStyles() {
     .panel { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 640px;
       margin: 0 auto; padding: 24px; box-sizing: border-box; }
     header { display: flex; align-items: center; justify-content: space-between; }
-    h1 { font-size: 18px; font-weight: 600; margin: 0; }
+    #brand { width: 28px; height: 28px; }
+    h1 { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; margin: 0; }
     .status { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #3E3E3E; color: #A7A7A7; }
     .status-ok { color: #3CFA44; border-color: #3CFA44; }
     .status-warn { color: #FFB020; border-color: #FFB020; }
@@ -172,6 +190,8 @@ function injectStyles() {
     .zone-bottom { top: 50.7%; height: 35.4%; opacity: 1; }
     .zone-bottom > div { opacity: 0.55; }
     .zone-bottom > div.best { opacity: 1; font-weight: 800; }
+    #menu-preview, .menu .zone { display: none; }
+    .menu #menu-preview { display: block; width: 100%; }
     .heard { min-height: 20px; font-size: 13px; color: #A7A7A7; }
     form { display: flex; gap: 8px; }
     input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #3E3E3E;

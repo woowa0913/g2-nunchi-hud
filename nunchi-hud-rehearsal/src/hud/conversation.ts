@@ -1,0 +1,86 @@
+import { MODE_LABEL, type Mode, type ContextTurn, type NuanceResult } from '../services/nuanceEngine'
+import { AI_FAILED_NOTE, ANALYZING_NOTE, bestReplyIndex, type HudState, type HudView } from './controller'
+
+export type Suggestion =
+  | { kind: 'message'; text: string; reason?: string }
+  | { kind: 'choices'; items: string[]; reasons?: readonly string[]; preferred?: number; reason?: string }
+
+export interface Conversation {
+  align?: 'split' | 'left'
+  mode: Mode
+  title: string
+  status: string
+  turns: ContextTurn[]
+  suggestion?: Suggestion
+  page: number
+  selected?: number
+}
+
+export const PAGE_SIZE = 3
+
+export function suggestionOf(r: NuanceResult | null): Suggestion | undefined {
+  if (!r) return
+  if (r.suggestion) return r.suggestion
+  const reason = r.ruleId === 'unclear' ? '' : r.intent
+  if (r.replies.length > 1) return { kind: 'choices', items: r.replies, preferred: bestReplyIndex(r.likability), reason }
+  const text = r.replies[0] || reason
+  if (text) return { kind: 'message', text, reason: r.replies.length ? reason : '' }
+}
+
+export function pages(s?: Suggestion) {
+  return s?.kind === 'choices' ? Math.max(1, Math.ceil(s.items.length / PAGE_SIZE)) : 1
+}
+
+export function conversation(state: HudState, status: string, page: number): Conversation {
+  const turns = state.history.slice(-2)
+  if (!turns.length && state.utterance) turns.push({ who: 'other', text: state.utterance })
+  if (state.live && state.live !== '(듣는 중…)') turns.push({ who: 'unsure', text: state.live })
+  const suggestion = suggestionOf(state.result)
+  // 문장이 끝나 AI가 해석하는 동안과, AI가 실패해 규칙 답을 보여 줄 때는 상태 줄에 그대로 알린다
+  const aiNote = state.analyzing ? ANALYZING_NOTE : state.result?.aiFailed ? `${AI_FAILED_NOTE} · 규칙 답` : ''
+  return {
+    mode: state.mode,
+    title: [MODE_LABEL[state.mode], state.variant, state.demo && '데모'].filter(Boolean).join('  ·  '),
+    status: aiNote || status, turns: turns.slice(-2), suggestion, selected: state.selected,
+    page: Math.max(0, Math.min(page, pages(suggestion) - 1)),
+  }
+}
+
+// 모드별 화면이 마이크 상태와 페이지 위치를 따로 관리할 필요가 없다.
+export function createConversationPresenter(render: (view: HudView, state: HudState) => void) {
+  let last: { view: HudView; state: HudState } | undefined
+  let status = '마이크 꺼짐'
+  let page = 0
+
+  function refresh() {
+    if (!last) return
+    const { view, state } = last
+    render({ ...view, conversation: conversation(state, status, page) }, state)
+  }
+
+  return {
+    refresh,
+    reset() {
+      last = undefined
+      page = 0
+    },
+    update(view: HudView, state: HudState) {
+      if (last?.state.result !== state.result) page = 0
+      last = { view, state }
+      refresh()
+    },
+    setStatus(next: string) {
+      if (status === next) return
+      status = next
+      refresh()
+    },
+    scroll(delta: number) {
+      if (!last) return
+      const count = pages(suggestionOf(last.state.result))
+      const next = Math.max(0, Math.min(page + delta, count - 1))
+      if (page === next) return
+      page = next
+      refresh()
+    },
+  }
+}
