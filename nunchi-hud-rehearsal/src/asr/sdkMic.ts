@@ -22,7 +22,7 @@ export interface MicHandlers {
 
 const OPEN_TIMEOUT_MS = 6000
 /** 클라우드 받아쓰기일 때 문장 끝으로 보는 쉼. Whisper(800ms)보다 짧게 */
-export const CLOUD_END_SILENCE_MS = 600
+export const CLOUD_END_SILENCE_MS = 500
 const LABEL: Record<AudioInputSource, string> = {
   [AudioInputSource.Glasses]: 'G2 안경 마이크',
   [AudioInputSource.Phone]: '폰 마이크',

@@ -121,8 +121,9 @@ function buildFastPrompt({ mode, transcript, history, hint, gapMs, shown = [] })
     `${scene}에서 마지막 말의 속뜻과 착용자가 바로 말할 답 3개를 JSON 하나로만 답하세요.`,
     `speaker: 마지막 말을 한 사람. "other"(상대) | "me"(안경 착용자, 보통 보여 준 추천 답을 읽음) | "unsure".`,
     `signal(신호 종류), intent(속뜻), replies[].text(${tone}, 대화에 없는 사실을 지어내지 않음)는 한국어 8~16자. 말 그대로가 진심이면 그대로 적는다.`,
-    'replies 3개는 서로 다르게, likability는 -30~30 정수(서로 다름), why는 권하는 이유 12자 이내. emotions는 긍정·부정·호감·비호감·궁금·확신·적개심·질의 정수 합 100.',
-    '형식: {"speaker":"other","signal":"...","intent":"...","replies":[{"text":"...","likability":10,"why":"..."},{"text":"...","likability":5,"why":"..."},{"text":"...","likability":-5,"why":"..."}],"emotions":{"긍정":50,"궁금":50}}',
+    // 첫 화면을 빨리 띄우려고 이유(why)·감정 분포는 다듬은 답(full)에만 맡긴다(출력 토큰을 줄인다)
+    'replies 3개는 서로 다르게, likability는 -30~30 정수(서로 다름).',
+    '형식: {"speaker":"other","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":-5}]}',
     history.length ? `앞 대화: ${JSON.stringify(history.map(h => `${WHO[h.who]}: ${h.text}`))}` : '앞 대화 없음.',
     shown.length ? `직전 추천 답(다시 쓰지 말 것): ${JSON.stringify(shown)}` : '',
     hint ? `음량 힌트: ${WHO[hint]}(강한 근거).` : '',
