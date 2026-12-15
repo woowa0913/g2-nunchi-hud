@@ -166,7 +166,7 @@ export async function startLocal() {
     console.log(`다른 앱(${st.appId}) 실행 중 → 30초 뒤 다시 확인`)
     await sleep(30000)
   }
-  await api('/api/start', { appId: 'nunchi-hud', ref: REF, mode: 'local', audioInput: AUDIO_INPUT })
+  await api('/api/start', { appId: 'nunchi-hud', ref: REF, mode: 'local', audioInput: AUDIO_INPUT, follow: false }) // 시험 중 새 커밋 자동 재시작 끔
   for (const end = Date.now() + 240_000; ; ) {
     const st = await api<{ status: string; error: string | null }>('/api/state')
     if (st.status === 'running') break
