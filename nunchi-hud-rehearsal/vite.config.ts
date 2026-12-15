@@ -31,14 +31,15 @@ function voiceModel(): Plugin {
 // VITE_ 접두사가 없으므로 키는 브라우저 번들에 들어가지 않고, 개발 서버 프록시(/llm)가 요청에 붙인다.
 // 게이트웨이가 브라우저 직접 호출(CORS)을 받지 않기 때문에 프록시가 필요하다.
 // 배포 빌드(vite build → evenhub pack)에는 LLM 키를 넣지 않는다. 프록시는 개발 서버에만 있고,
-// VITE_ 키는 번들에 그대로 박히기 때문이다. 배포본은 NUNCHI_RELAY_CODE가 있으면 카메라 릴레이 서버(/api/nunchi)로
+// VITE_ 키는 번들에 그대로 박히기 때문이다. 배포본은 NUNCHI_ACCESS_CODE가 있으면 눈치코치 중계 서버(/api/nunchi)로
 // AI 해석을 받고(키는 서버에만), 없거나 실패하면 룰 폴백으로 동작한다.
 export default defineConfig(({ mode, command }) => {
   const isBuild = command === 'build'
   const fileEnv = loadEnv(mode, process.cwd(), '')
   const env = isBuild ? {} as Record<string, string> : fileEnv
-  // 실기기 AI: 카메라 릴레이 접근 코드(비공개 베타 코드, OpenAI 키 아님)는 빌드에도 굽는다. 키는 서버에만 있다.
-  const relayCode = fileEnv.NUNCHI_RELAY_CODE || ''
+  // 실기기 AI·받아쓰기: 눈치코치 중계(g2-nunchi-coach) 접근 코드(비공개 베타 코드, OpenAI·ElevenLabs 키 아님)는 빌드에도 굽는다.
+  // 키는 서버에만 있다.
+  const relayCode = fileEnv.NUNCHI_ACCESS_CODE || ''
   const apiUrl = (env.LLM_API_URL || '').replace(/\/+$/, '')
   const apiKey = env.LLM_API_KEY || env.DS41_API_KEY || ''
   const model = env.LLM_MODEL || ''

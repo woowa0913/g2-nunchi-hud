@@ -30,7 +30,7 @@ export function mountUi(handlers: UiHandlers) {
   app.innerHTML = `
     <main class="panel">
       <header>
-        <h1>Nunchi HUD</h1>
+        <h1>눈치코치</h1>
         <div id="status" class="status">연결 중…</div>
       </header>
       <section class="hud" aria-live="polite">

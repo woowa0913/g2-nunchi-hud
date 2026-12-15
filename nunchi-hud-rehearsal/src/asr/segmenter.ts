@@ -52,10 +52,17 @@ export interface SegmentStats {
   gapMs: number | null
 }
 
+/** 스트리밍 받아쓰기용: 말 덩어리에 들어간 프레임을 바로 넘기고, 잡음으로 버린 덩어리를 알린다 */
+export interface SegmentHooks {
+  onFrame?: (frame: Int16Array) => void
+  onDiscard?: () => void
+}
+
 export function createSegmenter(
   onSegment: (pcm: Int16Array, stats: SegmentStats) => void,
   onSpeechStart: () => void = () => {},
   options: Partial<SegmentOptions> = {},
+  hooks: SegmentHooks = {},
 ): Segmenter {
   const o = { ...SEGMENT_DEFAULTS, ...options }
   const prerollFrames = Math.round(o.prerollMs / 100)
@@ -93,6 +100,7 @@ export function createSegmenter(
     silence = 0
     inSpeech = false
     if (keep) onSegment(pcm, stats)
+    else hooks.onDiscard?.()
   }
 
   function frame(f: Int16Array) {
@@ -113,8 +121,10 @@ export function createSegmenter(
       frames = preroll
       preroll = []
       onSpeechStart()
+      for (const p of frames) hooks.onFrame?.(p)
     }
     frames.push(f)
+    hooks.onFrame?.(f)
     if (loud) {
       voiced++
       voicedSq += rms * rms

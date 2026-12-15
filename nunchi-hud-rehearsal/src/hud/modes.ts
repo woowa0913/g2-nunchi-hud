@@ -28,7 +28,7 @@ export function menuView(index: number): HudView {
   const start = Math.min(Math.max(0, index - 1), APP_MODES.length - 3)
   const items = APP_MODES.slice(start, start + 3)
   return {
-    heard: 'Nunchi HUD · 모드 선택',
+    heard: 'Nunchi Coach · 모드 선택',
     top: '위/아래로 밀어 고르고 탭으로 시작\n두 번 탭: 앱 종료',
     mid: start > 0 ? '▲' : ' ',
     bottom: items.map((m, i) => `${start + i === index ? '>' : ' '} ${start + i + 1}. ${m.label}${m.demo ? ' · 맥 스피커 대화' : ''}`).join('\n'),
