@@ -77,8 +77,8 @@ function workFullLines(ctx) {
     'memo: 상대 요청·마감·약속처럼 계속 기억할 핵심을 앞 핵심과 합쳐 40자 이내로(없으면 "").',
     ...(ctx.judge
       ? [
-          'partner: 상대가 착용자에게 누구인지 "boss"(상사) | "peer"(동료) | "junior"(후배) | "client"(고객) | "unknown". 단서: 일을 맡기거나 마감·결론을 요구하고 평가하면 boss, "선배님" 호칭·허락 구하기·고민 털어놓기면 junior, "저희/그쪽"·가격·계약·납품 얘기면 client, 편한 하소연·잡담·같이 하자는 말이면 peer. 착용자가 고른 답의 격식도 근거. 이런 단서가 하나라도 분명하면 partner_sure=true, 단서가 없을 때만 "unknown".',
-          'place: 지금 자리 "meeting"(회의) | "1on1" | "report"(보고) | "negotiation"(협상) | "chat"(잡담) | "unknown". 단서: 안건·회의 진행·여럿에게 하는 말이면 meeting, 결론·근거·승인을 묻는 보고면 report, 가격·조건·계약 줄다리기면 negotiation, 둘만의 고민·면담이면 1on1, 커피·일상·하소연이면 chat. place_sure도 같은 방식.',
+          'partner: 상대가 착용자에게 누구인지 "boss"(상사) | "peer"(동료) | "junior"(후배) | "client"(고객) 중 가장 그럴듯한 하나를 반드시 고른다("unknown"은 쓰지 않는다). 단서: 일을 맡기거나 마감·결론을 요구하고 평가하면 boss, "선배님" 호칭·허락 구하기·고민 털어놓기면 junior, "저희/그쪽"·가격·계약·납품 얘기면 client, 편한 하소연·잡담·같이 하자는 말이면 peer. 착용자가 고른 답의 격식도 근거. 이런 단서가 하나라도 분명하면 partner_sure=true, 짐작이면 false.',
+          'place: 지금 자리 "meeting"(회의) | "1on1" | "report"(보고) | "negotiation"(협상) | "chat"(잡담) 중 가장 그럴듯한 하나를 반드시 고른다. 단서: 안건·회의 진행·여럿에게 하는 말이면 meeting, 결론·근거·승인을 묻는 보고면 report, 가격·조건·계약 줄다리기면 negotiation, 둘만의 고민·면담이면 1on1, 커피·일상·하소연이면 chat. 단서가 분명하면 place_sure=true, 짐작이면 false.',
         ]
       : []),
     `회사 추가 필드: replies 항목마다 "style", 객체에 "memo"${ctx.judge ? ', "partner", "partner_sure", "place", "place_sure"' : ''}.`,
