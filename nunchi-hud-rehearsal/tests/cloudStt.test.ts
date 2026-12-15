@@ -83,7 +83,7 @@ describe('ElevenLabs 실시간 받아쓰기', () => {
     expect(await done).toBe('네 알겠습니다')
   })
 
-  it('토큰을 못 받으면 그 덩어리는 일괄 받아쓰기로, 1분 동안은 실시간을 다시 시도하지 않는다', async () => {
+  it('토큰을 두 번(바로 재시도 포함) 못 받으면 그 덩어리는 일괄 받아쓰기로, 1분 동안은 실시간을 다시 시도하지 않는다', async () => {
     const tokenFn = vi.fn(async (): Promise<SttToken> => {
       throw new Error('token HTTP 503')
     })
@@ -95,7 +95,7 @@ describe('ElevenLabs 실시간 받아쓰기', () => {
     expect(stt.lastPath).toBe('batch')
     stt.begin()
     await flush()
-    expect(tokenFn).toHaveBeenCalledTimes(1)
+    expect(tokenFn).toHaveBeenCalledTimes(2)
     expect(batch).toHaveBeenCalledTimes(1)
   })
 
