@@ -26,7 +26,12 @@ test('키가 없거나 다듬은 단계면 Jev를 쓰지 않는다', () => {
   config.jevKey = 'k'
   assert.strictEqual(wantsJev({ ...input, stage: 'full' }), false)
   assert.strictEqual(wantsJev(input), true)
-  assert.strictEqual(wantsJev({ ...input, engine: null }), config.nunchi.fastEngine === 'jev')
+  const engine = config.nunchi.fastEngine
+  config.nunchi.fastEngine = 'jev'
+  assert.strictEqual(wantsJev({ ...input, engine: null }), true) // 육아는 기본 Jev
+  assert.strictEqual(wantsJev({ ...input, mode: 'WORK', engine: null }), false) // 회사는 OpenAI
+  assert.strictEqual(wantsJev({ ...input, mode: 'WORK' }), true) // 요청이 고르면(실측)
+  config.nunchi.fastEngine = engine
   config.jevKey = key
 })
 

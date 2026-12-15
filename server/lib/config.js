@@ -28,6 +28,9 @@ const config = {
     fastTimeoutMs: 6000,
     // 빠른 단계를 Jev(분류 모델, lib/jevFast.js)로 고를지: 'openai'(기본) | 'jev'. 요청의 engine이 우선(비교 실측용)
     fastEngine: env.NUNCHI_FAST_ENGINE === 'jev' ? 'jev' : 'openai',
+    // Jev를 기본으로 쓸 모드. 2026-12-15 운영 실측(20문장×2): Jev p50 0.40초·p90 0.56초 vs OpenAI 1.38/1.66초.
+    // 육아는 공감형 후보가 잘 맞았고, 회사·연애는 구체적 질문에 엉뚱한 일반 답("점심 같이 드실래요?" → "일정 맞춰 드리겠습니다")이 떠서 뺐다
+    jevModes: (env.NUNCHI_JEV_MODES || 'PARENT').split(',').map(s => s.trim()).filter(Boolean),
     // Jev가 이보다 늦으면 OpenAI 빠른 경로로 넘어간다(넘어가면 그만큼 늦어지므로 짧게)
     jevTimeoutMs: num(env.NUNCHI_JEV_TIMEOUT_MS, 2500),
     // gpt-5 계열을 고를 때 생각 깊이. 'none'이 가장 빠르다(모델이 지원하지 않으면 'minimal')
