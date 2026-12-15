@@ -15,6 +15,8 @@ const config = {
   keyPrefix: 'nunchi:',
   maxBodyBytes: 1024 * 1024,
   // AI 해석(OpenAI 호환 chat/completions). 키가 없으면 MOCK 응답
+  jevKey: env.JEV_API_KEY || env.NUNCHI_JEV_API_KEY || '',
+  parentingModel: env.NUNCHI_PARENT_MODEL || env.NUNCHI_MODEL || 'gpt-4.1',
   openaiKey: env.OPENAI_API_KEY || '',
   openaiUrl: env.OPENAI_API_URL || 'https://api.openai.com/v1/chat/completions',
   // 1회 약 1k 토큰. 2단계(fast+full)라 한 문장에 요청 2번

@@ -6,6 +6,7 @@ import {resolve} from 'node:path'
 import {execFile} from 'node:child_process'
 import {build} from 'vite'
 import {attachScribe} from './scribe'
+import {configureRelay,relay} from './relay'
 import {decide} from './decide'
 import {token} from './coach'
 
@@ -13,7 +14,8 @@ const [mac,phone]=process.argv.slice(2)
 if(!isIPv4(mac)||!isIPv4(phone)||mac==='0.0.0.0'||phone==='0.0.0.0')
   throw Error('Usage: npm run parenting:device -- <computer IPv4> <phone IPv4>')
 const host=mac+':5175',monitor='127.0.0.1:5227'
-for(const service of ['elevenlabs','jev','openai'])token(service)
+configureRelay()
+if(!relay())for(const service of ['elevenlabs','jev','openai'])token(service)
 process.env.NUNCHI_LITE='1'
 const result=await build({
   envFile:false,define:{__PARENT_SIMULATOR__:true,__PARENT_DEVICE__:true,__PARENT_MEMORY__:false,__RELAY_CODE__:'""'},

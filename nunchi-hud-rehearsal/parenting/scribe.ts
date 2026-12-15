@@ -1,5 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws'
 import type { Server } from 'node:http'
+import {relay as viaRelay,scribeParams} from './relay'
 import { token } from './coach'
 import { relayQueue } from './relayQueue'
 
@@ -25,7 +26,10 @@ export function attachScribe(server:Server, address:string,phone?:string) {
   })
 }
 
-function connect(client:WebSocket){
+async function connect(client:WebSocket){
+  const controller=new AbortController()
+  client.on('error',()=>controller.abort())
+  client.once('close',()=>controller.abort())
   const params=new URLSearchParams({model_id:'scribe_v3_live',language_code:'ko',diarize:'true',
     audio_format:'pcm_16000',commit_strategy:'vad',vad_silence_threshold_secs:'0.22'})
   // Only timing and queue depth. Never log headers, close payloads, PCM or text.
@@ -35,8 +39,10 @@ function connect(client:WebSocket){
   let stopped=false
   let upstream:WebSocket
   try{
+    if(viaRelay())await scribeParams(params,controller.signal)
+    if(controller.signal.aborted||client.readyState!==WebSocket.OPEN)return
     upstream=new WebSocket('wss://api.elevenlabs.io/v1/speech-to-text/realtime?'+params,{
-      headers:{'xi-api-key':token('elevenlabs')!},handshakeTimeout:8000})
+      headers:viaRelay()?{}:{'xi-api-key':token('elevenlabs')!},handshakeTimeout:8000})
   }catch{client.close(4010,'key');return}
   const audio=relayQueue((pcm,done)=>{
     if(client.readyState!==WebSocket.OPEN)return stop('closed')

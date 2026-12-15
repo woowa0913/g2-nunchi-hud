@@ -1,5 +1,14 @@
 # 눈치코치 육아 모드
 
+## 팀 중계 설정
+
+실기기 QR과 육아 전용 시뮬레이터 모두 기본값은 팀 Vercel 중계다.
+
+- 서버 담당자는 `server/` 변경을 g2-nunchi-coach에 배포한다. 기존 `NUNCHI_ACCESS_CODE`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`와 별도로 `JEV_API_KEY`가 필요하다. `NUNCHI_JEV_API_KEY`도 인식한다. OpenAI 키에 Responses API 사용 권한이 필요하다. 모델은 `NUNCHI_PARENT_MODEL`, `NUNCHI_MODEL`, gpt-4.1 순으로 결정한다.
+- 시연자는 `nunchi-hud-rehearsal/.env.local`에 팀의 `NUNCHI_ACCESS_CODE`만 설정하고 서버를 시작한다. 프로세스 환경변수, .env.local, .env 순으로 읽는다. 코드가 없으면 시작하지 않는다.
+- 음성은 기존 토큰 API에서 일회용 토큰을 받아 Mac에서 ElevenLabs로 전송한다. Scribe v3 Live와 화자 분리를 유지한다. Jev 판단과 OpenAI 조언에는 현재 발화와 앞선 대화 최대 여섯 마디가 팀 중계를 통과한다. 기억을 켠 경우 관련 요약과 사건 추출에 필요한 대화도 중계를 거친다. 저장은 기존대로 로컬에서만 한다.
+- 팀 중계 사용 중 오류가 생겨도 개인 키로 전환하지 않는다. 명시적으로 기존 방식을 쓸 때만 실행 명령 앞에 `NUNCHI_PARENT_LOCAL=1`을 붙인다. 이때만 기존 NUNCHI_*_API_KEY 환경변수 또는 Mac 키체인을 사용한다.
+
 ## 두 실행 경로
 
 - **팀 앱**에서는 `src/modes/parenting.ts`가 팀 중계에서 받은 결과를 이유와 추천 문장 한 쌍으로 보여 준다. 회사·연애와 같은 메뉴, 입력, 중계 설정을 쓴다. 팀 중계가 없으면 육아 조언은 비어 있다. 이 폴더의 서버, 개인 키와 기억 저장소는 팀 앱에 연결되지 않는다.
@@ -27,7 +36,7 @@ Node.js 22.13 이상을 사용한다. 처음에는 `nunchi-hud-rehearsal/`에서
 - 이 경로는 마이크를 열지 않는다. `silent`는 스피커 재생 선택지를 숨기고 오디오 출력 객체도 만들지 않는다. WAV에서 읽은 16kHz 모노 PCM을 100ms씩 실제 시간에 맞춰 입력한다. 한 번 더 탭하면 테스트가 멈춘다. 재시작 시 선택한 대화의 처음부터 다시 시작한다.
 - 무음 파일 테스트에도 Scribe와 Jev, 필요하면 GPT 사용량이 발생한다. `inspect`는 합성 파일 실험의 자막·조언·시간을 콘솔에 남긴다. 합성 음성은 육아 기억을 조회하거나 수정하지 않는다.
 - `neural/1.wav`부터 `10.wav`까지는 ElevenLabs의 `eleven_v4` 두 목소리로 합성한 8마디 대화다. 실제 아이의 목소리는 없다. 대본은 `scripts.json`에 있다. 이미 파일이 있으면 다시 합성할 필요가 없다. `node synthesize.mjs 5`는 5번 대본이나 설정이 달라졌을 때만 다시 합성하며 ffmpeg와 별도 합성 권한이 필요하다.
-- 서버는 이 Mac의 127.0.0.1에서만 실행한다. `NUNCHI_ELEVENLABS_API_KEY`, `NUNCHI_JEV_API_KEY`, `NUNCHI_OPENAI_API_KEY`가 없으면 Mac 키체인에서 `tidy-glass.elevenlabs`, `tidy-glass.jev`, `tidy-glass.openai`를 조회한다. 키를 웹 화면이나 소스에 넣지 않는다.
+- 시뮬레이터 서버는 이 Mac의 127.0.0.1에서만 실행한다. 아래 팀 중계 설정을 먼저 확인한다.
 
 ## 안경 화면
 
@@ -67,7 +76,7 @@ python3 -B bench/report_lens.py "$OUT" --video "$OUT/parenting.mp4" >"$OUT/repor
 신뢰하는 개인 핫스팟에 컴퓨터와 Even 앱을 실행할 폰을 연결한다. HTTP로 화면과 음성이 전송되므로 공용망에서는 사용하지 않는다. 참여자 동의를 받고 시연이 끝나면 Ctrl+C로 종료한다.
 
 1. nunchi-hud-rehearsal 폴더에서 `npm ci`와 `npm ci --prefix parenting`을 실행한다.
-2. 서버 환경 변수에 `NUNCHI_ELEVENLABS_API_KEY`, `NUNCHI_JEV_API_KEY`, `NUNCHI_OPENAI_API_KEY`를 설정한다. Mac은 기존 tidy-glass 키체인 항목도 사용한다. 키는 저장소에 넣지 않는다.
+2. 아래 팀 중계 설정에 따라 앱 폴더에 접근 코드를 설정한다. 제공사 키는 시연용 컴퓨터에 복사하지 않는다.
 3. `npm run parenting:device -- <컴퓨터IPv4> <폰IPv4>`에 실제 주소를 넣는다. 컴퓨터에서 http://127.0.0.1:5227/ 을 열고 폰의 Even 앱에서 QR을 스캔한다. 폰 IP 하나만 5175 포트로 접속할 수 있다.
 4. 육아 화면에서 탭하면 G2 음성이 Scribe v3 Live로 전달된다. 첫 목소리가 오른쪽 부모다. 반대라면 폰에서 첫 화자 설정을 바꾼다. 탭으로 일시정지하고 두 번 탭하면 팀 메뉴로 돌아간다.
 

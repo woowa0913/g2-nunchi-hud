@@ -5,6 +5,7 @@ const { config } = require('./config')
 const { getStore } = require('./store')
 const { nunchiRoute } = require('./nunchi')
 const { sttTokenRoute, sttBatchRoute } = require('./stt')
+const { parentingRoute } = require('./parenting')
 const { ttsRoute } = require('./tts')
 
 const CORS = {
@@ -44,6 +45,7 @@ const routes = {
   'GET /api/health': async () => [200, { ok: true, mock: config.mock, stt: Boolean(config.nunchiStt.apiKey), auth: Boolean(config.accessCode) }],
   // 대화 화면 진입 때 함수를 깨워 둔다(콜드 스타트를 첫 문장 전에 치른다). 접근 코드 검사만 한다
   'POST /api/nunchi-warm': async () => [200, { ok: true, stt: Boolean(config.nunchiStt.apiKey), ai: !config.mock }],
+  'POST /api/nunchi-parenting': async (store, req) => parentingRoute(store, await readBody(req)),
   'POST /api/nunchi': async (store, req) => nunchiRoute(store, await readBody(req)),
   'POST /api/nunchi-stt-token': async store => sttTokenRoute(store),
   'POST /api/nunchi-stt': async (store, req) => sttBatchRoute(store, await readBody(req)),

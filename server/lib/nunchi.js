@@ -218,4 +218,4 @@ async function nunchiRoute(store, body) {
   }
 }
 
-module.exports = { nunchiRoute, buildPrompt, buildFastPrompt, readInput, repeatedCount, NunchiError }
+module.exports = { takeNunchiQuota, nunchiRoute, buildPrompt, buildFastPrompt, readInput, repeatedCount, NunchiError }

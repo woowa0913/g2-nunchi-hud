@@ -1,9 +1,11 @@
+import {configureRelay} from "./relay"
 import {ServiceError} from './provider'
 import { attachScribe } from './scribe'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { decide } from './decide'
 import { createParentMemory } from './parentMemory'
+configureRelay()
 const wiki=createParentMemory()
 let generation=0
 
