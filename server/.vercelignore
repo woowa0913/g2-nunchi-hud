@@ -1,0 +1,5 @@
+test/
+dev.js
+*.md
+.env*
+.vercel
