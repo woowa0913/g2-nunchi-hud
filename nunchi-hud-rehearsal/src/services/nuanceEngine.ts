@@ -1,5 +1,5 @@
 // 뉘앙스 디코딩 엔진.
-// 입력: transcript, mode(WORK 회사 | LOVE 연애). 두 모드 모두 한국어다.
+// 입력: transcript, mode(Mode). 모든 모드가 한국어다.
 // 출력: signal / intent 각 1줄 + 직접 말할 답변 대안 3가지(모든 줄 20자 이내) + 감정 정량화.
 // 답변은 행동 지침이 아니라 그대로 소리 내어 말할 수 있는 문장이고, 상대 기분이 상하지 않게 쓴다.
 // LLM 키가 없거나 호출이 실패·지연되면 룰 기반 폴백이 같은 형식으로 답한다.
@@ -7,10 +7,10 @@
 import { decodeTwoStage } from './relayDecode'
 import type { Speaker } from '../hud/speaker'
 
-export type Mode = 'WORK' | 'LOVE' | 'PARENT'
+export type Mode = 'WORK' | 'LOVE' | 'PARENT' | 'BLIND_DATE'
 
 /** 화면에 보이는 모드 이름 */
-export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애', PARENT: '육아' }
+export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애', PARENT: '육아', BLIND_DATE: '소개팅' }
 
 export const EMOTIONS = ['긍정', '부정', '호감', '비호감', '궁금', '확신', '적개심', '질의'] as const
 export type Emotion = (typeof EMOTIONS)[number]
@@ -140,7 +140,7 @@ export const RULES: Rule[] = [
     likability: [15, 5, 10],
     emotions: { 부정: 40, 확신: 35, 긍정: 25 },
   },
-  // ── 연애 모드: 소개팅·썸·연인 사이의 돌려 말하기 ───────────────
+  // ── 연애 모드: 썸·연인 사이의 돌려 말하기 ───────────────
   {
     id: 'love-friendzone',
     mode: 'LOVE',
@@ -241,12 +241,74 @@ export const RULES: Rule[] = [
     likability: [15, 10, 10],
     emotions: { 호감: 50, 궁금: 30, 긍정: 20 },
   },
+  // ── 소개팅 모드: 처음 만난 자리의 예의와 속마음 ───────────────
+  {
+    id: 'blind-date-after',
+    mode: 'BLIND_DATE',
+    pattern: /다음(엔|에는|에|번엔|번에는)\s?제가\s?(살|사|낼|쏠)|다음(엔|에는|에)\s?(같이|거기)|또\s?(뵙고|보고|만나고)\s?싶/,
+    signal: '애프터 신호',
+    intent: '또 만나고 싶어요',
+    replies: ["좋아요, 저도 기대돼요", "그럼 언제가 편하세요?", "저도 또 뵙고 싶어요"],
+    likability: [15, 10, 10],
+    emotions: { 호감: 50, 긍정: 30, 확신: 20 },
+  },
+  {
+    id: 'blind-date-polite-praise',
+    mode: 'BLIND_DATE',
+    pattern: /좋은\s?분\s?(이신|이세요|이시|같|인 것)|인기\s?많으(시|실)|성격(이)?\s?좋으(시|세)/,
+    signal: '예의상 칭찬',
+    intent: '호감보다 예의에 가까워요',
+    replies: ["좋게 봐 주셔서 감사해요", "저도 편하게 얘기했어요", "어떤 점이 그랬어요?"],
+    likability: [15, 10, 10],
+    emotions: { 긍정: 45, 확신: 30, 부정: 25 },
+  },
+  {
+    id: 'blind-date-wrap-up',
+    mode: 'BLIND_DATE',
+    pattern: /내일\s?(일찍|출근)|시간이\s?벌써|많이\s?늦었|슬슬\s?(일어|가)|이만\s?(일어|들어)|들어가\s?봐야/,
+    signal: '자리 마무리 신호',
+    intent: '이제 일어나고 싶어요',
+    replies: ["오늘 시간 내주셔서 감사해요", "조심히 들어가세요", "벌써 시간이 이렇게 됐네요"],
+    likability: [15, 10, 5],
+    emotions: { 부정: 40, 확신: 35, 긍정: 25 },
+  },
+  {
+    id: 'blind-date-someday',
+    mode: 'BLIND_DATE',
+    pattern: /기회\s?(가)?\s?되면|언제\s?한\s?번\s?(봬|뵈|봐|보)|나중에\s?(연락|봬|뵈)|연락\s?(드릴게요|할게요)/,
+    signal: '기약 없는 약속',
+    intent: '다음 약속은 미정이에요',
+    replies: ["네, 오늘 즐거웠어요", "편하실 때 연락 주세요", "연락 기다릴게요"],
+    likability: [15, 10, 5],
+    emotions: { 부정: 40, 긍정: 35, 확신: 25 },
+  },
+  {
+    id: 'blind-date-ideal-type',
+    mode: 'BLIND_DATE',
+    pattern: /이상형|어떤\s?(사람|스타일|분)(이|을)?\s?(좋아|만나)/,
+    signal: '떠보는 질문',
+    intent: '내가 맞는지 보는 중',
+    replies: ["대화 잘 통하는 분이 좋아요", "편안한 사람이 좋더라고요", "어떤 분이 좋으세요?"],
+    likability: [15, 10, 10],
+    emotions: { 궁금: 50, 호감: 25, 확신: 25 },
+  },
+  {
+    id: 'blind-date-interest',
+    mode: 'BLIND_DATE',
+    pattern: /주말에(는)?\s?(보통\s?)?뭐\s?하|쉬는\s?날(에|엔|에는)?\s?(보통\s?)?뭐|취미(가|는)?\s?(뭐|어떻게)|좋아하는\s?(음식|영화|음악)/,
+    signal: '관심 신호',
+    intent: '당신이 더 궁금해요',
+    replies: ["물어봐 주셔서 좋네요", "저도 그게 궁금했어요", "뭐 좋아하시는지 궁금해요"],
+    likability: [15, 10, 10],
+    emotions: { 호감: 50, 궁금: 30, 긍정: 20 },
+  },
 ]
 
 const UNCLEAR: Record<Mode, Pick<NuanceResult, 'signal' | 'intent' | 'replies' | 'likability'>> = {
   PARENT: { signal: '', intent: '육아 모드 준비 중', replies: [], likability: [] },
   WORK: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["네, 그렇군요", "조금 더 말씀해 주세요", "제가 이해한 게 맞을까요?"], likability: [5, 10, 10] },
   LOVE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["그렇구나, 더 듣고 싶어요", "그때 기분이 어땠어요?", "제가 잘 이해한 걸까요?"], likability: [10, 10, 5] },
+  BLIND_DATE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["아, 그러셨군요", "조금 더 듣고 싶어요", "그때 어떠셨어요?"], likability: [5, 10, 10] },
 }
 
 /** 공백 포함 글자 수(코드포인트 기준) */
@@ -422,16 +484,36 @@ export function turnsToHistory(turns: ContextTurn[]): string[] {
   return turns.map(t => `${WHO[t.who]}: ${t.text}`)
 }
 
-function buildPrompt(transcript: string, mode: Mode, history: string[], hint: Speaker | null = null, gapMs: number | null = null): string {
-  const scene = mode === 'WORK' ? '직장·업무 대화' : '소개팅·썸·연인 사이의 대화'
-  const examples =
-    mode === 'WORK'
-      ? '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음'
-      : '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호'
-  const tone =
-    mode === 'WORK'
-      ? '정중한 업무 말투(존댓말)'
-      : '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말'
+export interface PromptProfile {
+  /** 어떤 자리의 대화인지 */
+  scene: string
+  /** signal 이름의 참고 예시 */
+  examples: string
+  /** 답변 말투 */
+  tone: string
+}
+
+/** 모드별 LLM 프롬프트 재료. null인 모드는 LLM을 부르지 않고 룰로만 해석한다. */
+export const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
+  WORK: {
+    scene: '직장·업무 대화',
+    examples: '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음',
+    tone: '정중한 업무 말투(존댓말)',
+  },
+  LOVE: {
+    scene: '썸·연인 사이의 대화',
+    examples: '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호',
+    tone: '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말',
+  },
+  PARENT: null,
+  BLIND_DATE: {
+    scene: '처음 만난 소개팅 자리의 대화',
+    examples: '애프터 신호, 예의상 칭찬, 자리 마무리 신호, 기약 없는 약속, 떠보는 질문, 관심 신호',
+    tone: '처음 만난 사이의 예의 바른 존댓말. 가볍고 편안하게, 부담스럽거나 느끼하지 않게',
+  },
+}
+
+function buildPrompt(transcript: string, { scene, examples, tone }: PromptProfile, history: string[], hint: Speaker | null = null, gapMs: number | null = null): string {
   return [
     `당신은 ${scene}에서 상대가 방금 한 말의 속뜻을 읽어 주는 눈치 코치입니다. 듣는 사람(안경 착용자)이 바로 소리 내어 말할 답을 골라 줍니다.`,
     `아래 순서대로 판단하고, 설명 없이 JSON 객체 하나만 출력하세요.`,
@@ -499,7 +581,12 @@ export function parseLlmJson(raw: string, mode: Mode, contextTurns: number): Nua
   }
 }
 
-async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions): Promise<NuanceResult | null> {
+/** 중계 응답 제한 시간(다듬은 답 full 기준). 서버 첫 호출(콜드 스타트)과 모델 응답을 합친 시간을 덮는다. 빠른 답은 서버가 6초에 끊는다 */
+export const RELAY_TIMEOUT_MS = 12000
+/** 개발 게이트웨이 응답 제한 시간. .env의 LLM_TIMEOUT_MS가 비어 있을 때의 값 */
+export const GATEWAY_TIMEOUT_MS = 4000
+
+async function decodeByLlm(transcript: string, mode: Mode, profile: PromptProfile, opts: DecodeOptions): Promise<NuanceResult | null> {
   const doFetch = opts.fetchImpl ?? globalThis.fetch
   if (!doFetch || !llmEnabled(opts)) return null
   const openai = opts.apiFormat === 'openai'
@@ -507,38 +594,46 @@ async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions):
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1500)
   try {
-    const res = await doFetch(opts.apiUrl ?? DEFAULT_API_URL, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: openai
-        ? { 'content-type': 'application/json', ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) }
-        : {
-            'content-type': 'application/json',
-            'x-api-key': opts.apiKey ?? '',
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-          },
-      body: JSON.stringify({
-        model: opts.model ?? DEFAULT_MODEL,
-        // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
-        ...(openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }),
-        messages: [{ role: 'user', content: buildPrompt(transcript, mode, history, opts.hint ?? null, opts.gapMs ?? null) }],
-      }),
-    })
-    if (!res.ok) return null
-    const data = (await res.json()) as {
-      content?: Array<{ type?: string; text?: string }>
-      choices?: Array<{ message?: { content?: string } }>
-    }
-    const text = openai
-      ? (data.choices?.[0]?.message?.content ?? '')
-      : (data.content ?? []).map(b => b.text ?? '').join('')
+    // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
+    const sampling = openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }
+    const prompt = buildPrompt(transcript, profile, history, opts.hint ?? null, opts.gapMs ?? null)
+    const text = await completeText(prompt, opts, sampling, doFetch, controller.signal)
     return parseLlmJson(text, mode, history.length)
   } catch {
     return null
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** 프롬프트 하나를 모델에 보내고 답 글을 돌려준다. HTTP 오류면 던진다. sampling은 요청 본문에 그대로 얹는다 */
+export async function completeText(
+  prompt: string,
+  opts: Pick<DecodeOptions, 'apiFormat' | 'apiKey' | 'apiUrl' | 'model'>,
+  sampling: Record<string, unknown>,
+  doFetch: typeof fetch,
+  signal: AbortSignal,
+): Promise<string> {
+  const openai = opts.apiFormat === 'openai'
+  const res = await doFetch(opts.apiUrl ?? DEFAULT_API_URL, {
+    method: 'POST',
+    signal,
+    headers: openai
+      ? { 'content-type': 'application/json', ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) }
+      : {
+          'content-type': 'application/json',
+          'x-api-key': opts.apiKey ?? '',
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+    body: JSON.stringify({ model: opts.model ?? DEFAULT_MODEL, ...sampling, messages: [{ role: 'user', content: prompt }] }),
+  })
+  if (!res.ok) throw new Error(`LLM 응답 HTTP ${res.status}`)
+  const data = (await res.json()) as {
+    content?: Array<{ type?: string; text?: string }>
+    choices?: Array<{ message?: { content?: string } }>
+  }
+  return openai ? (data.choices?.[0]?.message?.content ?? '') : (data.content ?? []).map(b => b.text ?? '').join('')
 }
 
 /**
@@ -551,15 +646,21 @@ function llmEnabled(opts: DecodeOptions): boolean {
 }
 
 export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
-  // 육아도 중계 AI(2단계)로 본다(오너 결정 2026-12-15). 규칙 답은 AI 실패 때 폴백. 개발 게이트웨이 프롬프트는 회사·연애만 있어 규칙
-  if (!llmEnabled(opts) || (mode === 'PARENT' && opts.apiFormat !== 'relay')) return decodeByRule(transcript, mode)
-  const llm =
-    opts.apiFormat === 'relay'
-      ? await decodeTwoStage(
-          { transcript, mode, turns: (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS), hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] },
-          { url: opts.apiUrl ?? '', code: opts.relayCode ?? '', fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? 12000, parse: parseLlmJson, onEarly: opts.onEarly },
-        )
-      : await decodeByLlm(transcript, mode, opts)
+  // 중계(눈치코치 서버)는 모든 모드를 2단계 AI로 본다(육아 포함, 오너 결정 2026-12-15). 규칙 답은 AI 실패 때 폴백.
+  // 개발 게이트웨이는 앱 안 프롬프트가 있는 모드만(육아는 규칙)
+  if (!llmEnabled(opts)) return decodeByRule(transcript, mode)
+  const profile = PROMPT_PROFILE[mode]
+  let llm: NuanceResult | null
+  if (opts.apiFormat === 'relay') {
+    llm = await decodeTwoStage(
+      { transcript, mode, turns: (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS), hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] },
+      { url: opts.apiUrl ?? '', code: opts.relayCode ?? '', fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? RELAY_TIMEOUT_MS, parse: parseLlmJson, onEarly: opts.onEarly },
+    )
+  } else if (profile) {
+    llm = await decodeByLlm(transcript, mode, profile, opts)
+  } else {
+    return decodeByRule(transcript, mode)
+  }
   // AI를 불렀는데 실패: 규칙으로 답하되 화면에 "AI 응답 없음"을 붙인다
   return llm ?? { ...decodeByRule(transcript, mode), aiFailed: true }
 }

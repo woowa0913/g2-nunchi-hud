@@ -68,6 +68,14 @@ const SCENES = {
     fastTone: '아이 눈높이의 다정한 반말, 공감 먼저',
     gain: '아이 마음이 열리는 정도',
   },
+  // 앱 main의 소개팅 모드(BLIND_DATE, 연애 하위 메뉴)와 같은 장면
+  BLIND_DATE: {
+    scene: '처음 만난 소개팅 자리의 대화',
+    examples: '애프터 신호, 예의상 칭찬, 자리 마무리 신호, 기약 없는 약속, 떠보는 질문, 관심 신호',
+    tone: '처음 만난 사이의 예의 바른 존댓말. 가볍고 편안하게, 부담스럽거나 느끼하지 않게',
+    fastTone: '예의 바른 존댓말, 가볍게',
+    gain: '상대의 호감',
+  },
 }
 
 function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {

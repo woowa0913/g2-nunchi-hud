@@ -1,17 +1,24 @@
-// 텍스트 대화 코퍼스로 해석 로직을 검증한다(시뮬레이터·음성 없음). 표·unclear 비율은 npm run corpus.
+// 텍스트 대화 코퍼스로 해석 로직을 검증한다(시뮬레이터·음성 없음). 모드별 점수표는 npm run corpus.
 import { describe, expect, it } from 'vitest'
 import { buildView } from '../src/hud/controller'
-import { decodeByRule } from '../src/services/nuanceEngine'
-import { DIALOGUES } from './corpus/dialogues'
+import { decodeByRule, MAX_CONTEXT_TURNS, MODE_LABEL, type Mode } from '../src/services/nuanceEngine'
+import { corpusOf } from '../scripts/evaluation/samples'
+import { CORPUS } from './corpus/dialogues'
 
-const turns = DIALOGUES.flatMap(d => d.turns.map(t => ({ ...t, mode: d.mode, situation: d.situation })))
+const corpora = (Object.keys(MODE_LABEL) as Mode[]).flatMap(mode => {
+  const corpus = corpusOf(mode, CORPUS)
+  return 'dialogues' in corpus ? [{ mode, dialogues: corpus.dialogues }] : []
+})
+const turns = corpora.flatMap(({ mode, dialogues }) => dialogues.flatMap(d => d.turns.map(t => ({ ...t, mode, situation: d.situation }))))
 
 describe('텍스트 대화 코퍼스(룰 폴백 = 키 없는 배포본 엔진)', () => {
-  it('회사·연애 각 15문장 이상, 상황 6개 이상', () => {
-    for (const mode of ['WORK', 'LOVE'] as const) {
-      expect(turns.filter(t => t.mode === mode).length).toBeGreaterThanOrEqual(15)
-      expect(DIALOGUES.filter(d => d.mode === mode).length).toBeGreaterThanOrEqual(6)
-    }
+  it.each(corpora)('$mode: 15문장·6상황 이상, 숨은 뜻과 말 그대로인 문장, 문맥이 가득 차는 대화가 있다', ({ dialogues }) => {
+    const sentences = dialogues.flatMap(d => d.turns)
+    expect(sentences.length).toBeGreaterThanOrEqual(15)
+    expect(dialogues.length).toBeGreaterThanOrEqual(6)
+    expect(sentences.some(t => t.meaning === null)).toBe(true)
+    expect(sentences.some(t => t.meaning !== null)).toBe(true)
+    expect(dialogues.some(d => d.turns.length > MAX_CONTEXT_TURNS)).toBe(true)
   })
 
   it.each(turns.filter(t => t.expect))('$situation · $text → $expect', t => {

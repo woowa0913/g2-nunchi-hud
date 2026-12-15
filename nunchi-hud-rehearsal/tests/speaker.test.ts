@@ -116,7 +116,9 @@ describe('컨트롤러 화자 처리', () => {
 
 describe('화자 라벨 텍스트 코퍼스(룰 엔진, LLM 없음)', () => {
   it('나↔상대를 서로 바꿔 판정한 문장이 없고, 추천 읽기는 모두 잡으며, 정확도 75% 이상', async () => {
-    const rows = await runSpeakerCorpus(async (t, m) => decodeByRule(t, m))
+    const modes = [...new Set(SPEAKER_DIALOGUES.map(d => d.mode))]
+    const rows = (await Promise.all(modes.map(mode => runSpeakerCorpus(async (t, m) => decodeByRule(t, m), mode)))).flat()
+    expect(rows).toHaveLength(SPEAKER_DIALOGUES.flatMap(d => d.turns).length)
     const wrong = rows.filter(r => r.got !== 'unsure' && r.got !== r.who)
     expect(wrong, JSON.stringify(wrong)).toEqual([])
     const reads = SPEAKER_DIALOGUES.flatMap(d => d.turns).filter(t => t.reads).map(t => t.text)

@@ -28,12 +28,14 @@ export interface DemoUtterance {
   text: string
 }
 
-// 싱글탭 백업 데모 발화 4종 (회사 2, 연애 2)
+// 싱글탭 백업 데모 발화. 모드마다 2종
 export const DEMO_UTTERANCES: DemoUtterance[] = [
   { mode: 'WORK', text: '아, 네… 한번 생각해 볼게요.' },
   { mode: 'WORK', text: '와, 참 잘~한다. 대단하시네요.' },
   { mode: 'LOVE', text: '오빠는 참 좋은 사람이에요.' },
   { mode: 'LOVE', text: '나 뭐 달라진 거 없어?' },
+  { mode: 'BLIND_DATE', text: '정말 좋은 분 같아요.' },
+  { mode: 'BLIND_DATE', text: '다음엔 제가 살게요.' },
 ]
 
 /** 모드를 바꾼 직후 2초간 보여 주는 알림 */
@@ -172,7 +174,7 @@ export function buildView(state: HudState): HudView {
   if (notice) {
     return {
       top: notice,
-      mid: mode === 'WORK' ? '회사 눈치 모드' : '연애 눈치 모드',
+      mid: `${MODE_LABEL[mode]} 눈치 모드`,
       bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mic}\n${GLASSES_HELP.back}`,
       best: -1,
       heard,

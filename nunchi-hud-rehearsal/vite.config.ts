@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { GATEWAY_TIMEOUT_MS } from './src/services/nuanceEngine'
 
 // 음성 모델(public/voice, git 제외)이 없으면 개발 서버가 index.html을 HTTP 200으로 대신 돌려줘
 // 폰이 HTML을 모델로 읽고 실패했다(2026-12-14). 없으면 404로 분명히 알리고, 빌드는 멈춘다.
@@ -68,7 +69,7 @@ export default defineConfig(({ mode, command }) => {
     define: {
       __LLM_PROXY__: JSON.stringify(enabled),
       __LLM_MODEL__: JSON.stringify(model),
-      __LLM_TIMEOUT_MS__: JSON.stringify(Number(env.LLM_TIMEOUT_MS) || 4000),
+      __LLM_TIMEOUT_MS__: JSON.stringify(Number(env.LLM_TIMEOUT_MS) || GATEWAY_TIMEOUT_MS),
       __RELAY_CODE__: JSON.stringify(relayCode),
       ...(isBuild
         ? { 'import.meta.env.VITE_LLM_API_KEY': '""' }

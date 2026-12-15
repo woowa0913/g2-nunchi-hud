@@ -62,6 +62,15 @@ const LOVE_FIXTURES: Array<[string, string]> = [
   ['지금 뭐 해?', 'love-interest'],
 ]
 
+const BLIND_DATE_FIXTURES: Array<[string, string]> = [
+  ['다음엔 제가 살게요.', 'blind-date-after'],
+  ['정말 좋은 분 같아요.', 'blind-date-polite-praise'],
+  ['내일 일찍 출근해야 해서요.', 'blind-date-wrap-up'],
+  ['기회 되면 또 봬요.', 'blind-date-someday'],
+  ['이상형이 어떻게 되세요?', 'blind-date-ideal-type'],
+  ['주말에는 보통 뭐 하세요?', 'blind-date-interest'],
+]
+
 const LOW_SQ_FIXTURES: Array<[string, string, string]> = [
   ['아니 그게 아니라, 정확히는 10분이 아니고 12분 늦었잖아.', 'work-miss-point', '맥 못 짚음'],
   ['아 그래? 나도 그런 적 있는데, 나 때는 말이야 훨씬 심했어.', 'work-monologue', '혼자 떠듦'],
@@ -80,6 +89,14 @@ describe('회사 모드 룰 디코딩', () => {
 describe('연애 모드 룰 디코딩', () => {
   it.each(LOVE_FIXTURES)('%s → %s', (text, ruleId) => {
     const r = decodeByRule(text, 'LOVE')
+    expect(r.ruleId).toBe(ruleId)
+    expectValidLines(r)
+  })
+})
+
+describe('소개팅 모드 룰 디코딩', () => {
+  it.each(BLIND_DATE_FIXTURES)('%s → %s', (text, ruleId) => {
+    const r = decodeByRule(text, 'BLIND_DATE')
     expect(r.ruleId).toBe(ruleId)
     expectValidLines(r)
   })
@@ -108,7 +125,7 @@ describe('20자 제한', () => {
   })
 
   it('룰에 안 걸리는 문장도 같은 형식으로 답한다', () => {
-    for (const mode of ['WORK', 'LOVE'] as Mode[]) {
+    for (const mode of ['WORK', 'LOVE', 'BLIND_DATE'] as Mode[]) {
       const r = decodeByRule('오늘 날씨가 맑네요', mode)
       expect(r.ruleId).toBe('unclear')
       expectValidLines(r)
@@ -172,6 +189,27 @@ describe('LLM 경로와 폴백', () => {
     const r = await decodeNuance(text, 'WORK', { fetchImpl })
     expect(called).toBe(false)
     expect(r.source).toBe('rule')
+  })
+
+  it('프롬프트가 없는 모드는 키가 있어도 fetch 없이 룰로 해석한다', async () => {
+    let called = false
+    const fetchImpl = (async () => {
+      called = true
+      return new Response('{}')
+    }) as typeof fetch
+    const r = await decodeNuance(text, 'PARENT', { apiKey: 'test-key', fetchImpl })
+    expect(called).toBe(false)
+    expect(r.source).toBe('rule')
+  })
+
+  it('소개팅 모드는 소개팅 장면의 프롬프트로 LLM을 부른다', async () => {
+    let prompt = ''
+    const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      prompt = JSON.parse(String(init?.body)).messages[0].content
+      return new Response('{}')
+    }) as typeof fetch
+    await decodeNuance('정말 좋은 분 같아요.', 'BLIND_DATE', { apiKey: 'test-key', fetchImpl })
+    expect(prompt).toContain('처음 만난 소개팅 자리')
   })
 
   it('네트워크 오류면 룰 폴백', async () => {
@@ -341,9 +379,10 @@ describe('HUD 컨트롤러', () => {
     return { controller, views, timers }
   }
 
-  it('데모 발화는 회사 2종, 연애 2종', () => {
-    expect(DEMO_UTTERANCES.filter(d => d.mode === 'WORK')).toHaveLength(2)
-    expect(DEMO_UTTERANCES.filter(d => d.mode === 'LOVE')).toHaveLength(2)
+  it('데모 발화는 회사·연애·소개팅 2종씩', () => {
+    for (const mode of ['WORK', 'LOVE', 'BLIND_DATE'] as Mode[]) {
+      expect(DEMO_UTTERANCES.filter(d => d.mode === mode), mode).toHaveLength(2)
+    }
     for (const demo of DEMO_UTTERANCES) {
       expect(decodeByRule(demo.text, demo.mode).ruleId).not.toBe('unclear')
     }
@@ -434,6 +473,8 @@ describe('HUD 컨트롤러', () => {
     expect(decodeByRule('오빠는 참 좋은 사람이에요.', 'LOVE').signal).toBe('친구 선 긋기')
     expect(decodeByRule('오빠는 참 좋은 사람이에요.', 'WORK').ruleId).toBe('unclear')
     expect(decodeByRule('한번 생각해 볼게요.', 'LOVE').ruleId).toBe('unclear')
+    expect(decodeByRule('정말 좋은 분 같아요.', 'LOVE').signal).toBe('친구 선 긋기')
+    expect(decodeByRule('정말 좋은 분 같아요.', 'BLIND_DATE').signal).toBe('예의상 칭찬')
   })
 
   it('텍스트 입력을 디코딩해 3단에 표시한다', async () => {

@@ -3,6 +3,7 @@
 // 추천 답을 받아쓰기 오류째 읽은 말, 상대가 추천과 비슷한 말을 하는 함정도 넣었다.
 // db가 없는 대화는 웹·맥 받아쓰기 경로(음량 없음)를 흉내 낸다.
 import type { Speaker } from '../../src/hud/speaker'
+import type { Mode } from '../../src/services/nuanceEngine'
 
 export interface SpeakerTurn {
   who: Exclude<Speaker, 'unsure'>
@@ -13,7 +14,7 @@ export interface SpeakerTurn {
   reads?: boolean
 }
 export interface SpeakerDialogue {
-  mode: 'WORK' | 'LOVE'
+  mode: Mode
   situation: string
   turns: SpeakerTurn[]
 }

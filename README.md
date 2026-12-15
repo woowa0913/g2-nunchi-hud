@@ -7,11 +7,12 @@
 | 담당 | 수정할 파일 | 진입 방식 |
 | --- | --- | --- |
 | 회사 | `src/modes/work.ts` | 일잘러 또는 경청 모드 선택 후 진입 |
-| 연애 | `src/modes/love.ts` | 바로 진입 |
+| 연애 | `src/modes/love.ts` | 썸·연인 또는 소개팅 선택 후 진입 |
 | 육아 | `src/modes/parenting.ts` | 바로 진입. 전용 해석은 연결 전 |
 
 - 각자 자기 파일에서 `children: [{ key, label, decode }]`를 추가하면 하위 메뉴가 생깁니다. 생략하거나 빈 배열을 두면 바로 진입합니다. key는 같은 메뉴 안에서 고유하게 정하세요.
 - 그룹 또는 하위 항목에 `decode`를 연결합니다. 하위 항목이 우선합니다. 인자와 결과는 `src/hud/controller.ts`의 `ControllerDeps['decode']`를 따릅니다. 두 회사 항목은 현재 공통 회사 해석을 씁니다.
+- 하위 항목에 `mode`를 적으면 그 항목은 상위 그룹 대신 해당 해석 모드의 프롬프트·룰·예시로 들어갑니다. 연애의 소개팅이 이렇게 `BLIND_DATE`를 씁니다.
 - 위아래로 이동하고 탭으로 선택합니다. 두 번 탭하면 직전 단계로 돌아가며 최상위에서는 종료 확인이 뜹니다. 마이크는 대화에 들어갈 때 켜집니다. 기존 회사·연애 음성 데모는 웹 화면의 체크박스를 켠 뒤 진입합니다.
 - `npm test`와 `npm run build`로 확인합니다.
 
@@ -67,9 +68,13 @@ npm run e2e              # 시뮬레이터 자동 검증 16개(룰 폴백, 길�
 npm run e2e:g2sim        # G2 Simulator(0.7.0+) 로컬 모드 자동 검증 12단계: 모드 선택 화면·대화 중 밀기 무시·두 번 탭 왕복, 모델 실패 진단,
                          # 안경·폰 마이크 Whisper(가상 장치 PCM), 시스템 메뉴·백그라운드 복귀, 화자 구분(같은 PCM을 작게/크게),
                          # 데모 음성(/__g2sim/say, 맥 출력 음소거), 두 번 탭 종료. -- --mac-say 면 맥 마이크도. 증거: e2e-shots/g2sim/
-npm run corpus           # 텍스트 대화 코퍼스(시뮬레이터·음성 없음): 해석 표 + 화자 구분 정확도. -- --llm 이면 중계 LLM(e2e-shots/corpus/)
+npm run corpus -- --engine rules --judge off
+                         # 모드별 점수표(시뮬레이터·음성 없음): 품질 지수·지연·AI 응답률·화자 정확도. 결과는 e2e-shots/corpus/
+                         # --engine rules(룰) | gateway(개발 게이트웨이) | relay(중계), --judge on이면 .env의 JUDGE_* 모델이 채점, --mode 소개팅처럼 한 모드만
 ```
 
+- 새 해석 모드는 `tests/corpus/dialogues.ts`의 `CORPUS`에 대화(문장마다 정답 숨은 뜻, 말 그대로면 `null`)나 평가하지 않는 이유를 적으면 점수표에 들어갑니다.
+  장면·말투는 엔진의 `PROMPT_PROFILE`을 그대로 쓰고, 메뉴 항목에 `decode`가 있으면 그 해석기로 따로 평가합니다
 - G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치코치**를 고르고 실행.
   런처가 캐시에 `public/voice`를 복사하고 `npm run model`로 확인한다(apps.json `copyFromWorktree`·`prepare`)
 - 폰은 모델을 받은 뒤 형식(HTML 아님)·크기 59,707,625B·SHA-256을 확인하고 쓴다. 실패하면 진단에 원인이 그대로 나오고,

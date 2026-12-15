@@ -20,10 +20,10 @@ export function drawIcon(g: CanvasRenderingContext2D, icon: Mode | 'brand', x: n
   } else if (icon === 'WORK') {
     outline('M11 8V6Q11 3 14 3H18Q21 3 21 6V8M6 8H26Q29 8 29 11V24Q29 27 26 27H6Q3 27 3 24V11Q3 8 6 8Z')
     outline('M3 14Q16 21 29 14M16 16V20')
-  } else if (icon === 'LOVE') {
+  } else if (icon === 'LOVE' || icon === 'BLIND_DATE') {
     outline('M16 28C13 25 3 18 3 11C3 3 12 2 16 8C20 2 29 3 29 11C29 18 19 25 16 28Z')
     outline('M8 12Q8 9 11 9')
-  } else {
+  } else if (icon === 'PARENT') {
     outline('M6 13C-2 9 5 -1 11 6L12 8Q16 7 20 8L21 6C27 -1 34 9 26 13C32 24 24 29 16 29C8 29 0 24 6 13Z')
     for (const cx of [11,21]) {
       g.beginPath()
@@ -31,6 +31,8 @@ export function drawIcon(g: CanvasRenderingContext2D, icon: Mode | 'brand', x: n
       g.fill()
     }
     fill('M13 20Q16 18 19 20Q16 26 13 20Z')
+  } else {
+    icon satisfies never
   }
   g.restore()
 }
