@@ -33,3 +33,7 @@ export async function scribeParams(params:URLSearchParams,signal:AbortSignal){
   params.set('token',response.token)
   if(response.params?.enable_logging==='false')params.set('enable_logging','false')
 }
+
+export function remoteScene(data:object, signal:AbortSignal){
+  return post('/api/nunchi',data,signal,13000)
+}
