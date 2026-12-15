@@ -1,0 +1,33 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>눈치코치 · 육아 실험</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 -apple-system,sans-serif;max-width:820px;padding:18px;margin:auto;background:#f7f8f3;color:#18342a}
+header,nav,form{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:22px}
+button,select,input{font:inherit;background:white;border:1px solid #c9d4cb;border-radius:11px;padding:10px 13px;color:inherit}button{cursor:pointer}
+button:disabled,input:disabled{opacity:.5;cursor:default}#toggle{background:#10543c;color:white}canvas{display:block;width:100%;border-radius:18px;background:black}
+section{padding:13px 0}form{margin:14px 0}input:not([type=checkbox]){flex:1;min-width:140px}p{font-size:14px;color:#476053}#stats{font-size:15px;height:42px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:9px 0;font-variant-numeric:tabular-nums}
+#log details{padding:10px 0;border-bottom:1px solid #ccd8d1}summary{cursor:pointer}#log p{white-space:pre-line}form[hidden]{display:none}</style>
+<header><h1>눈치코치 · 육아 실험</h1><select id="quality"><option value="fast">Jev · 자동 판단</option><option value="gpt">조언은 항상 GPT로</option></select></header>
+<canvas width="576" height="288" aria-label="육아 모드 렌즈"></canvas>
+<div style="display:flex;align-items:center;gap:12px"><div id="stats" style="flex:1" role="status"></div><small id="voices"></small></div>
+<nav><button id="toggle">탭 · 시작</button><button id="back">두 번 탭 · 나가기</button>
+<select id="source"><option value="browser">브라우저 마이크</option><option value="mic">G2 마이크</option><option value="text">텍스트 입력</option><option value="loop">대화 10개 반복 테스트</option><option value="sample">합성 음성 테스트</option></select>
+<select id="first" aria-label="첫 화자"><option value="parent">내가 먼저</option><option value="child">아이가 먼저</option></select></nav>
+<section id="lab" hidden>
+<p>Eleven v4 · AI 합성 음성 · 대화당 8마디 · 27~34초</p>
+<nav><select id="pick" aria-label="대화 선택"><option value="all">전체 10개</option></select>
+<select id="repeats" aria-label="반복 횟수"><option value="1">1회</option><option value="2">2회</option><option value="3">3회</option></select>
+<label><input type="checkbox" id="sound"> 소리 재생</label></nav>
+<p>시작을 누르면 녹음 없이 WAV를 실시간으로 전사해요. 매회 API 사용량이 발생해요. 육아 기억에는 저장하지 않아요.</p>
+<strong id="meter"></strong><p id="summary"></p><button id="download" hidden>결과 저장</button><p>점수는 부모와 아이 순으로 대본과 일치하는 글자 비율이에요. 각 70% 이상이고 화자 순서와 조언 판단이 맞으면 통과해요.</p><div id="log"></div>
+</section>
+<form><select id="who"><option value="other">아이</option><option value="me">나</option></select><input id="words" maxlength="240" placeholder="직접 입력"><button id="submit">대화에 추가</button></form>
+<details id="memory"><summary>육아 기억 · 이 Mac</summary>
+<label><input type="checkbox" id="remember"> 주요 사건을 이 Mac에 남기고, 필요할 때만 참고하기</label>
+<p>아이가 겪은 일, 부모가 실제로 한 대응, 그 뒤 아이의 반응만 짧게 남겨요. 원음과 대화 전문은 저장하지 않아요. 합성 음성과 직접 입력은 기록에서 제외돼요.</p>
+<p id="memory-status" role="status"></p><ol id="events"></ol><ul id="facts"></ul>
+<button id="refresh">새로고침</button> <button id="clear">기억 모두 삭제</button>
+</details>
+<p>탭으로 일시정지하거나 이어 들을 수 있어요. 두 번 탭하면 현재 대화를 닫아요. 음성은 ElevenLabs Scribe v3 Live에 실시간으로 보내요. Jev는 현재 말과 앞선 대화 최대 여섯 마디를 보고 판단해요. 맞춤 조언과 사건 요약에는 대화 일부와 필요한 기록을 OpenAI에 보내요. 참여자 동의를 받고 사용하세요.</p>
+<p>다시 연결되면 첫 목소리부터 구분해요. 내 말은 오른쪽, 아이 말은 왼쪽에 표시해요. 방향이 반대라면 첫 화자를 바꿔 주세요.</p>
+<script type="module" src="./main.ts"></script></html>

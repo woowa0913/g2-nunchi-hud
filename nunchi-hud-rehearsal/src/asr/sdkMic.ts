@@ -21,6 +21,8 @@ export interface MicHandlers {
 }
 
 const OPEN_TIMEOUT_MS = 6000
+/** 클라우드 받아쓰기가 실패하고 폰 안 받아쓰기도 없을 때(가벼운 배포판) 안경에 띄우는 말 */
+export const STT_DOWN_HINT = '받아쓰기 연결이 안 돼요 · 다시 말해 주세요'
 /** 클라우드 받아쓰기일 때 문장 끝으로 보는 쉼. Whisper(800ms)보다 짧게 */
 export const CLOUD_END_SILENCE_MS = 500
 const LABEL: Record<AudioInputSource, string> = {
@@ -61,6 +63,12 @@ export function createSdkMic(
   let silentTimer: ReturnType<typeof setTimeout> | undefined
 
   function useWhisper(pcm: Int16Array, t0: number, sec: string, meta: SpeechMeta, path: string) {
+    if (whisper.available === false) {
+      // 가벼운 배포판: 클라우드가 둘 다 실패하면 받아쓸 길이 없다. 조용히 지우지 않고 다시 말해 달라고 알린다
+      console.warn(`[mic] 받아쓰기 실패(${path}): 클라우드 실패, 폰 안 받아쓰기 없음 · 말 ${sec}초`)
+      diag.asr(Math.round(performance.now() - t0), false)
+      return handlers.onInterim(STT_DOWN_HINT)
+    }
     if (!whisperStarted) loadModel()
     void whisper.transcribe(normalizeGain(pcm)).then(raw => deliver(raw, t0, sec, meta, path))
   }

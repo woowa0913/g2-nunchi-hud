@@ -9,6 +9,7 @@ import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
 import { createGlassesPage } from './glasses/render'
 import { createConversationPresenter } from './hud/conversation'
+import { createRecap } from './hud/recap'
 import { createController, type ControllerDeps, type HudState, type HudView } from './hud/controller'
 import type { SpeechMeta } from './hud/speaker'
 import { decodeNuance } from './services/nuanceEngine'
@@ -25,8 +26,8 @@ let calib = loadCalib()
 let bridge: EvenAppBridge | null = null
 // 화면 흐름(모드 선택 ↔ 대화). 컨트롤러보다 늦게 만들어지므로 늦게 묶는다.
 let flow: AppFlow | null = null
-// 모드 선택·시작 질문 화면이 떠 있는 동안은 대화 화면을 그리지 않는다
-const inMenu = () => flow?.screen === 'menu' || flow?.screen === 'ask'
+// 모드 선택·시작 질문·요약 화면이 떠 있는 동안은 대화 화면을 그리지 않는다
+const inChat = () => flow?.screen === 'chat'
 
 const chat = createConversationPresenter((frame, state) => {
   renderPreview(frame, state)
@@ -45,6 +46,8 @@ const decodeForEntry: ControllerDeps['decode'] = (transcript, mode, context, ext
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
   decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly, ctx: extra?.ctx })
 
+const recap = createRecap()
+
 const controller = createController({
   calib: () => calib,
   // 데모는 맥 스피커 하나에서 두 역할이 나와 음량 차이가 없다 → 추천 일치만 내 말
@@ -52,11 +55,12 @@ const controller = createController({
   decode: capture ? capture.decoding(decodeForEntry) : decodeForEntry,
   onSpeaker: decision => {
     capture?.decided(decision)
+    recap.decided(decision)
     diag.speaker(decision.speaker)
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
   },
   render: (view: HudView, state: HudState) => {
-    if (inMenu()) return // 모드 선택 화면이 떠 있는 동안 대화 화면을 그리지 않는다
+    if (!inChat()) return // 모드 선택·요약 화면이 떠 있는 동안 대화 화면을 그리지 않는다
     chat.update(view, state)
     capture?.rendered(state)
     // AI를 켰는데 응답이 없어 룰로 해석했으면(게이트웨이 접속 불가·시간 초과) 상태 표시도 사실대로 바꾼다.
@@ -99,6 +103,7 @@ function submitHeard(text: string, meta?: SpeechMeta) {
   // 시작 질문에 답하지 않고 대화가 시작되면 남은 질문은 건너뛴다(상대·자리는 AI가 대화로 판단)
   flow?.skipAsk()
   capture?.heard(text, meta)
+  recap.heard()
   void controller.submit(text, meta)
 }
 
@@ -118,6 +123,7 @@ startDiagPainter(diag, () => {}, setDiag)
 
 function newConversation() {
   capture?.leaveChat()
+  recap.begin(appFlow.mode)
   controller.newConversation()
   setStatus('새 대화 시작 · 문맥 비움', 'ok')
 }
@@ -149,7 +155,9 @@ flow = createAppFlow({
   onEnterChat: () => {
     warmRelay(RELAY_BASE, RELAY_CODE)
     capture?.enterChat()
+    recap.begin(appFlow.mode)
   },
+  recap: recap.finish,
   mic,
   demo,
   scroll: chat.scroll,
@@ -179,7 +187,8 @@ mountUi({
   onMode: () => void appFlow.handle('down'),
   onUp: () => void appFlow.handle('up'),
   onBack: () => void appFlow.handle('double'),
-  onSubmit: text => { if (flow?.screen !== 'menu') submitHeard(text) },
+  // 시작 질문 중에 입력하면 질문을 건너뛰고 대화를 시작한다
+  onSubmit: text => { if (inChat() || flow?.screen === 'ask') submitHeard(text) },
   onReset: newConversation,
   onMic: () => void appFlow.handle('mic'),
   onMicSource: prefer => void mic.setPrefer(prefer),
@@ -236,8 +245,8 @@ async function startGlasses(b: EvenAppBridge) {
     setStatus('안경 화면을 만들지 못함 · 폰 미리보기', 'warn')
     return
   }
-  if (inMenu()) glasses.render(appFlow.menu())
-  else chat.refresh()
+  if (inChat()) chat.refresh()
+  else glasses.render(appFlow.menu())
   setStatus(LLM_ON ? `안경 연결됨 · ${LLM_LABEL}` : '안경 연결됨 · 룰 폴백', 'ok')
 }
 

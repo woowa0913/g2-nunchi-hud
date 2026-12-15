@@ -46,3 +46,20 @@ describe('SDK 마이크 복귀(백그라운드·시스템 메뉴 뒤)', () => {
     expect(opens).toBe(1)
   })
 })
+
+describe('가벼운 배포판(폰 안 Whisper 없음)', () => {
+  it('클라우드 받아쓰기가 둘 다 실패하면 조용히 지우지 않고 다시 말해 달라고 안내한다', async () => {
+    const { createLocalWhisper } = await import('../src/asr/noWhisper')
+    const { STT_DOWN_HINT } = await import('../src/asr/sdkMic')
+    const shown: string[] = []
+    const cloud = { warm() {}, begin() {}, push() {}, discard() {}, close() {}, onPartial: () => {}, lastPath: null, finish: async () => null }
+    const bridge = { audioControl: async () => true }
+    const mic = createSdkMic(bridge, AudioInputSource.Glasses, createLocalWhisper(), { ...handlers, onInterim: t => shown.push(t) }, createDiagStore(), cloud)
+    await mic.start()
+    const loud = new Int16Array(1600).map((_, i) => (i % 2 ? 9000 : -9000))
+    for (let i = 0; i < 12; i++) mic.receive({ audioEvent: { audioPcm: new Uint8Array(loud.buffer.slice(0)) } } as unknown as EvenHubEvent)
+    for (let i = 0; i < 15; i++) mic.receive(audio(3200))
+    await new Promise(r => setTimeout(r, 0))
+    expect(shown.at(-1)).toBe(STT_DOWN_HINT)
+  })
+})

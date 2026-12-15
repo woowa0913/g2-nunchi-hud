@@ -94,7 +94,9 @@ npm run corpus -- --engine rules --judge off
 - 안경 조작(1.2.0):
   - **모드 선택 화면**(시작·두 번 탭으로 돌아옴): **위/아래 밀기** = 회사 · 연애 · 회사(데모) · 연애(데모) 고르기, **탭** = 시작, **두 번 탭** = 시스템 종료 확인 창(`shutDownPageContainer(1)`, 심사 필수).
   - **대화 화면**: 들어가면 **마이크가 자동으로 켜짐**(폰이 백그라운드에서 돌아와도 다시 켬). **탭** = 예시 문장(지금 모드 안에서만), **길게 누르기** 또는 **탭 후 길게(앱 메뉴)** = 마이크 끄기/켜기,
-    **두 번 탭** = 모드 선택으로. 위/아래 밀기는 대화 중에 아무것도 바꾸지 않습니다(새 대화는 폰 화면 [새 대화]).
+    **두 번 탭** = 대화 끝내기. 위/아래 밀기는 대화 중에 아무것도 바꾸지 않습니다(새 대화는 폰 화면 [새 대화]).
+  - **요약 화면**: 대화를 끝내면 상대 말 수, 말한 추천 수, 답이 뜨기까지 걸린 시간(중앙값)을 보여 줍니다. **탭**이나 **두 번 탭** = 모드 선택으로.
+    세기만 하고 대화 글자는 쓰지도 보내지도 않습니다. 데모와 상대 말이 세 번이 안 되는 대화는 요약 없이 넘어갑니다.
   - **데모 모드**: 맥 스피커가 대본 대화를 읽고(상대 = `Yuna (Premium)`, 나 = `Minsu (Enhanced)`, 모드마다 대본 2개), 안경 마이크가 그걸 받아써 해석합니다.
     나 차례에는 안경에 뜬 추천 답 중 가장 좋은 것을 읽어 '선택함' 표시까지 보여 줍니다. 앱 → 개발 서버(`/__g2sim/say`, G2 Simulator가 띄운 서버) → 맥 `say` 경로라
     G2 Simulator 실기기 모드(같은 맥, adb reverse)에서만 동작하고, 연결이 없으면 안경에 "맥 G2 Simulator 연결 필요"가 뜹니다. 데모에서는 화자를 추천 답 일치로만 가립니다.
@@ -166,14 +168,15 @@ npm run corpus -- --engine rules --judge off
 
 ```bash
 cd nunchi-hud-rehearsal
-npm run pack                                     # 빌드 + nunchi-hud.ehpk
-npx evenhub upload nunchi-hud.ehpk -m "변경점"     # 버전 올린 뒤
+npm run pack:lite                                # Whisper 뺀 가벼운 판 + nunchi-hud-lite.ehpk (스토어 업로드용, 약 0.2MB)
+npx evenhub upload nunchi-hud-lite.ehpk -m "변경점" # 버전 올린 뒤
 npx evenhub promote <version> --to beta
 ```
 
 - **배포 빌드(`vite build`)에는 LLM 키가 들어가지 않습니다.** `VITE_*` 키는 빈 값으로 고정되고, `NUNCHI_ACCESS_CODE`(중계 접근 코드)만 구워집니다. 배포본은 중계 AI로 해석하고 실패하면 룰 폴백.
 - 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만), `network`(화이트리스트 `https://g2-nunchi-coach.vercel.app`, `https://api.elevenlabs.io`, `wss://api.elevenlabs.io`). 말소리는 받아쓰기를 위해 ElevenLabs로, 받아쓴 글자는 해석을 위해 OpenAI로 갑니다. 개인정보처리방침: https://g2-nunchi-coach.vercel.app/privacy (요약 `nunchi-hud-rehearsal/store/privacy-policy.md`).
-- `npm run pack`은 모델을 먼저 받고 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다. 패키지는 약 **58MB** — 문서상 실용 상한 약 10MB(넘으면 BLE 설치가 나빠짐, 하드 리밋 아님). 선택지는 docs/evenhub-compliance.md 7절.
+- 스토어 업로드는 `npm run pack:lite`(오너 결정 2026-12-15): `NUNCHI_LITE=1`이면 `src/asr/localWhisper.ts`를 `noWhisper.ts`로 바꿔 끼우고 `public/`(음성 모델)을 빼서 패키지가 약 0.2MB입니다. 대신 ElevenLabs 실시간·일괄 받아쓰기가 둘 다 실패하면 폰 안 받아쓰기 없이 안경에 "받아쓰기 연결이 안 돼요 · 다시 말해 주세요"를 띄웁니다.
+- `npm run pack`(Whisper 포함, 약 58MB)은 개발·비교용으로 남깁니다. 개발 서버·G2 Simulator는 그대로 Whisper 폴백을 씁니다. 두 판 모두 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다.
 
 ## 한계
 

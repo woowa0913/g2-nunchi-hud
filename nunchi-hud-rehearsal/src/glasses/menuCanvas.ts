@@ -1,5 +1,6 @@
 import { drawIcon } from './icons'
 import { drawConversation } from './conversationCanvas'
+import { drawRecap } from './recapCanvas'
 import type { HudView } from '../hud/controller'
 
 // WebView와 G2는 같은 좌표를 사용한다. SDK로 보내는 PNG는 회색조다.
@@ -20,6 +21,7 @@ export function drawHud(canvas: HTMLCanvasElement, view: HudView, green = false)
   g.fillStyle = ink(65)
   g.fillRect(8, 49, 560, 2)
   if (view.conversation) return drawConversation(g, view.conversation, ink)
+  if (view.recap) return drawRecap(g, view.recap, view.bottom, ink)
   view.bottom.split('\n').forEach((line, i) => {
     const y = 91 + i * 72
     const selected = i === view.best
