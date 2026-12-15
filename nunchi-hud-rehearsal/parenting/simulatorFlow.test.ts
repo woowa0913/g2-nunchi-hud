@@ -50,6 +50,7 @@ describe('육아 시뮬레이터의 메뉴 왕복',()=>{
     expect(nav.replace).not.toHaveBeenCalled()
     expect(deps.controller.enter).toHaveBeenCalledOnce()
     await flow.handle('double')
+    flow.refreshRecap()
     expect(flow.menu().recap).toBeDefined()
     await flow.handle('tap')
     await flow.handle('double')

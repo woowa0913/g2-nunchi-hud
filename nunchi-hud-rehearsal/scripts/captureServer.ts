@@ -1,10 +1,10 @@
 // 평가용 대화 기록·채점·확인을 이 맥에만 저장하는 개발 서버 플러그인. 배포 빌드에는 없다.
-// 폰은 같은 와이파이에서 문장을 보내기만 하고, 읽기·지우기·채점·확인은 이 맥에서만 된다.
+// 폰은 같은 와이파이에서 문장을 보내고 그 문장의 점수만 받는다. 글자 읽기·지우기·다시 채점·확인은 이 맥에서만 된다.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { Plugin } from 'vite'
-import { failedCriteria, parseConversation, type Review, type StoredRecord } from '../replay/conversation'
+import { flaggedCriteria, parseConversation, sentenceScore, type Review, type StoredRecord, type TurnJudgment } from '../replay/conversation'
 import { CAPTURE_PATH, type CaptureRecord } from '../src/capture/format'
 import type { Environment } from './evaluation/engines'
 import { judgeOptions } from './evaluation/judge'
@@ -58,6 +58,7 @@ async function handle(req: IncomingMessage, path: string, store: CaptureStore): 
   if (rest.length) return [404, '없는 주소예요']
   if (req.method !== 'GET' && !isSameOrigin(req)) return [403, '다른 사이트에서 온 요청이에요']
   if (route === 'POST ') return append(req, id, store)
+  if (route === 'POST scores') return score(req, id, store)
   if (!isThisComputer(req)) return [403, '기록은 이 맥에서만 볼 수 있어요. http://localhost 로 열어 주세요']
   if (route === 'GET ' && !id) return [200, readAll(store)]
   if (route === 'GET ' && id === 'judge') return [200, judgeDestination(store)]
@@ -85,11 +86,28 @@ async function append(req: IncomingMessage, id: string, store: CaptureStore): Pr
   return [200, { saved: true }]
 }
 
-/** 문장 하나를 심판 모델에 보내고 판정을 저장한다 */
+/** 대화 중인 폰에 문장 점수만 알린다. 이미 채점한 답은 심판에게 다시 보내지 않는다 */
+async function score(req: IncomingMessage, id: string, store: CaptureStore): Promise<Answer> {
+  if (!ID.test(id) || !existsSync(fileOf(id, store))) return [404, '맥에 없는 기록이에요']
+  const index = await readIndex(req)
+  if (index === null) return [400, '채점할 문장 번호가 없어요']
+  const judged = read(id, store).turns.find(turn => turn.index === index)?.judgment
+  const [status, body] = judged ? [200, judged] : await judgeTurn(index, id, store)
+  return status === 200 ? [200, { score: sentenceScore(body as TurnJudgment) }] : [status, body]
+}
+
 async function judge(req: IncomingMessage, id: string, store: CaptureStore): Promise<Answer> {
-  const request = parseJson<{ index: number }>(await readBody(req))
-  if (!isIndex(request?.index)) return [400, '채점할 문장 번호가 없어요']
-  const { index } = request!
+  const index = await readIndex(req)
+  return index === null ? [400, '채점할 문장 번호가 없어요'] : judgeTurn(index, id, store)
+}
+
+async function readIndex(req: IncomingMessage): Promise<number | null> {
+  const index = parseJson<{ index: number }>(await readBody(req))?.index
+  return isIndex(index) ? index : null
+}
+
+/** 문장 하나를 심판 모델에 보내고 판정을 저장한다 */
+async function judgeTurn(index: number, id: string, store: CaptureStore): Promise<Answer> {
   const judgment = await createLiveJudge(judgeOptions(store.environment), store.fetchImpl)(read(id, store), index)
   // 심판을 기다리는 동안 지운 대화를 되살리지 않는다
   if (!existsSync(fileOf(id, store))) return [404, '채점하는 동안 지운 기록이에요']
@@ -100,7 +118,7 @@ async function judge(req: IncomingMessage, id: string, store: CaptureStore): Pro
 async function review(req: IncomingMessage, id: string, store: CaptureStore): Promise<Answer> {
   const request = parseJson<Review & { index: number }>(await readBody(req))
   const judgment = read(id, store).turns.find(turn => turn.index === request?.index)?.judgment
-  if (!request || typeof request.right !== 'boolean' || !judgment || !failedCriteria(judgment).includes(request.criterion)) return [400, '심판이 지적한 항목이 아니에요']
+  if (!request || typeof request.right !== 'boolean' || !judgment || !flaggedCriteria(judgment).includes(request.criterion)) return [400, '심판이 지적한 항목이 아니에요']
   const { index, criterion, right } = request
   save({ type: 'review', index, review: { criterion, right } }, id, store)
   return [200, { saved: true }]

@@ -1,9 +1,9 @@
 // 다시 보기 화면을 보여 주고 시험하기 위한 예시. 대화·답·판정 모두 지어낸 것이라 앱이나 심판의 실력을 말해 주지 않는다.
 import { REPLY_CRITERIA, type Criterion } from '../scripts/evaluation/judge'
-import type { CapturedAnswer, CapturedTurn, CaptureHeader } from '../src/capture/format'
+import { scoredAnswer, type CapturedAnswer, type CapturedTurn, type CaptureHeader } from '../src/capture/format'
 import type { SpeakerDecision } from '../src/hud/speaker'
 import { decodeByRule, type Mode, type NuanceResult } from '../src/services/nuanceEngine'
-import { lastShownAnswer, type StoredRecord, type TurnJudgment } from './conversation'
+import type { StoredRecord, TurnJudgment } from './conversation'
 import { EXCHANGES } from './sampleExchanges'
 import type { Sample } from './sampleSource'
 
@@ -48,8 +48,7 @@ function detailedConversations(now: Date): Sample[] {
       heard('됐어, 말해서 뭐 해.', { signal: '쌓인 서운함', intent: '먼저 알아주길 바라', replies: ['또 왜 그래', '그냥 말을 해', '예민하게 굴지 마'], ms: [900, 2700] }, { finds: ['tone', 'polite'], reason: '서운한 사람을 나무라는 말이라 더 상하게 합니다.', reviews: { tone: true, polite: true } }),
       heard('저녁은 먹었어?', { signal: '평범한 말', intent: '끼니를 챙기는 말이야', replies: ['아직, 같이 먹자', '너는 먹었어?', '네 생각 하고 있었어'], ms: [700, 2100] }),
     ]),
-    // 육아는 심판에게 줄 장면·말투 기준이 없어 채점할 수 없는 모드다
-    sample({ daysAgo: 8, mode: 'PARENT', label: '육아', engine: RELAY, scored: false }, now, [
+    sample({ daysAgo: 8, mode: 'PARENT', label: '육아', engine: RELAY, scored: true }, now, [
       heard('나 혼자 할 거야!', { signal: '자율성 표현', intent: '스스로 해 보고 싶어요', replies: ['혼자 해 보고 싶구나', '옆에서 기다릴게', '다 하면 보여 줘'], ms: [900, 2500] }),
       spoken('옆에서 기다릴게', 1),
       heard('이거 안 돼!', { signal: '도움 신호', intent: '잘 안돼서 속상해요', replies: ['잘 안돼서 속상했지', '같이 해 볼까?', '어디가 어려워?'], ms: [1000, 2600] }),
@@ -102,8 +101,8 @@ const STORIES: Record<Mode, Story> = {
   LOVE: { label: '썸·연인', flawed: [4, 3, 4, 3, 3, 2, 3, 2], failed: [2, 1, 1, 2, 1, 0, 1, 0], spoken: [1, 1, 3, 2, 3, 4, 3, 4], firstAnswer: [2.0, 1.9, 1.7, 1.8, 1.4, 1.2, 1.1, 1.0], sentences: [12, 6, 12, 12, 12, 12, 12, 12] },
   BLIND_DATE: { label: '소개팅', flawed: [5, 5, 0, 5, 4, 5, 3, 3], failed: [2, 2, 0, 1, 1, 1, 0, 0], spoken: [1, 2, 0, 2, 2, 1, 3, 3], firstAnswer: [2.1, 1.9, 0, 1.6, 1.5, 1.4, 1.1, 1.1], sentences: [12, 12, 0, 12, 12, 12, 12, 12] },
   COUPLE: { label: '오래된 연인', flawed: [6, 5, 6, 5, 3, 3, 2, 2], failed: [1, 2, 2, 1, 1, 1, 0, 0], spoken: [1, 1, 2, 2, 4, 3, 4, 5], firstAnswer: [1.9, 1.9, 1.8, 1.6, 1.4, 1.2, 1.2, 1.0], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
-  // 육아는 채점 기준이 없고, 룰 답도 준비되지 않아 AI 실패를 넣지 않는다
-  PARENT: { label: '육아', flawed: [0, 0, 0, 0, 0, 0, 0, 0], failed: [0, 0, 0, 0, 0, 0, 0, 0], spoken: [2, 3, 2, 4, 3, 5, 5, 6], firstAnswer: [2.0, 1.8, 1.8, 1.5, 1.4, 1.3, 1.1, 1.0], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
+  // 육아는 룰 답이 준비되지 않아 AI 실패를 넣지 않는다
+  PARENT: { label: '육아', flawed: [3, 3, 2, 3, 2, 1, 1, 1], failed: [0, 0, 0, 0, 0, 0, 0, 0], spoken: [2, 3, 2, 4, 3, 5, 5, 6], firstAnswer: [2.0, 1.8, 1.8, 1.5, 1.4, 1.3, 1.1, 1.0], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
 }
 
 /** 모드별 흐름을 보여 줄 만큼 주마다 하나씩 만든 긴 대화 */
@@ -114,7 +113,7 @@ function weeklyConversations(now: Date): Sample[] {
       if (!count) return []
       const weeksAgo = sentences.length - 1 - week
       const lines = weeklyLines(mode, week, { count, flawed: story.flawed[week], failed: story.failed[week], spoken: story.spoken[week], firstAnswerMs: Math.round(story.firstAnswer[week] * 1000), reviewed: weeksAgo > 0 })
-      return [sample({ daysAgo: weeksAgo * 7 + 1 + modeIndex / 8, mode, label, engine: RELAY, scored: mode !== 'PARENT' }, now, lines)]
+      return [sample({ daysAgo: weeksAgo * 7 + 1 + modeIndex / 8, mode, label, engine: RELAY, scored: true }, now, lines)]
     })
   })
 }
@@ -152,7 +151,7 @@ interface Line {
   findings?: Findings
 }
 
-/** 심판이 지적할 항목과 사람이 확인한 결과. 적지 않으면 모든 항목을 통과한다 */
+/** 심판이 지적할 항목과 사람이 확인한 결과. 적지 않으면 지적이 없다 */
 interface Findings {
   finds?: Criterion[]
   reason?: string
@@ -174,27 +173,30 @@ function sample(
 ): Sample {
   const id = `sample-${header.mode}-${daysAgo}`
   const records: StoredRecord[] = [{ type: 'start', header: { ...header, id, startedAt: new Date(now.getTime() - daysAgo * DAY_MS).toISOString(), demo: false } }]
-  const verdicts = new Map<number, TurnJudgment>()
+  const judgments = new Map<number, TurnJudgment>()
   let heardMs = 0
   for (const [index, { text, decision, dbfs, answers, findings }] of lines.entries()) {
     const gapMs = index ? 2400 + (index * 700) % 1500 : null
     heardMs += (gapMs ?? 0) + text.length * 150
     const turn: CapturedTurn = { heardMs, text, dbfs, gapMs, decision, answers: answers(header.mode) }
     records.push({ type: 'turn', index, turn })
-    const answer = lastShownAnswer(turn)
+    const answer = scoredAnswer(turn)
     if (answer < 0) continue
-    const judgment = verdictOf(answer, findings)
-    verdicts.set(index, judgment)
+    const judgment = judgmentOf(text, answer, findings)
+    judgments.set(index, judgment)
     if (!scored) continue
     records.push({ type: 'judgment', index, judgment })
     for (const [criterion, right] of Object.entries(findings?.reviews ?? {})) records.push({ type: 'review', index, review: { criterion: criterion as Criterion, right } })
   }
-  return { id, records, verdicts }
+  return { id, records, judgments }
 }
 
-function verdictOf(answer: number, { finds = [], reason = '' }: Findings = { reviews: {} }): TurnJudgment {
+/** 지적이 있는 답은 다른 항목도 함께 낮게 나온다 */
+function judgmentOf(text: string, answer: number, { finds = [], reason = '' }: Findings = { reviews: {} }): TurnJudgment {
   const criteria: Criterion[] = ['meaning', 'restraint', ...REPLY_CRITERIA]
-  return { answer, model: '예시 심판', verdicts: Object.fromEntries(criteria.map(criterion => [criterion, !finds.includes(criterion)])), reason }
+  const base = finds.length ? 68 : 84
+  const grades = criteria.map((criterion, i) => [criterion, finds.includes(criterion) ? 20 + (text.length * 7) % 30 : base + (text.length * 4 + i * i) % 15])
+  return { answer, model: '예시 심판', grades: Object.fromEntries(grades), reason }
 }
 
 /** 상대 말: 빠른 답이 먼저 뜨고 최종 답으로 바뀐다 */
@@ -217,9 +219,9 @@ function unclearSpeaker(text: string): Line {
   return { text, decision: { speaker: 'unsure', by: 'conflict' }, dbfs: -30, answers: mode => aiAnswers(text, mode, PLAIN, false, false) }
 }
 
-/** 착용자가 스스로 한 말. 해석은 오지만 화면을 바꾸지 않는다 */
+/** 착용자가 스스로 한 말. AI도 착용자 말로 봐서 화면을 바꾸지 않는다 */
 function ownWords(text: string): Line {
-  return { text, decision: { speaker: 'me', by: 'level' }, dbfs: -26, answers: mode => aiAnswers(text, mode, PLAIN, false, false) }
+  return { text, decision: { speaker: 'me', by: 'level' }, dbfs: -26, answers: mode => aiAnswers(text, mode, PLAIN, false, false).map(answer => ({ ...answer, result: { ...answer.result, speaker: 'me' } })) }
 }
 
 /** 착용자가 떠 있던 추천을 그대로 말했다 */

@@ -1,5 +1,5 @@
 // 모드마다 작은 그래프 하나씩, 같은 세로축으로 나란히 놓아 모드끼리 비교한다.
-import { MODE_LABEL, PROMPT_PROFILE, type Mode } from '../src/services/nuanceEngine'
+import { MODE_LABEL, type Mode } from '../src/services/nuanceEngine'
 import type { StoredConversation } from './conversation'
 import { element, svgElement } from './dom'
 import { METRICS, STEADY_COUNT, weeklyTrends, type Metric, type MetricName, type Trends, type Week } from './trends'
@@ -29,7 +29,7 @@ export function trendsPage(conversations: StoredConversation[], selected: Metric
     return button
   }))
   const panels = element('div', 'panels')
-  panels.append(...series.map(({ mode, points }) => panel(mode, points, trends.weeks, metric, max, selected)))
+  panels.append(...series.map(({ mode, points }) => panel(mode, points, trends.weeks, metric, max)))
   const judges = new Set(selected === 'score' ? trends.modes.flatMap(({ weeks }) => weeks.flatMap(week => week?.judges ?? [])) : [])
   return [
     element('h2', '', '모드별 흐름'),
@@ -42,12 +42,12 @@ export function trendsPage(conversations: StoredConversation[], selected: Metric
   ]
 }
 
-function panel(mode: Mode, points: Point[], weeks: Date[], metric: Metric, max: number, selected: MetricName) {
+function panel(mode: Mode, points: Point[], weeks: Date[], metric: Metric, max: number) {
   const box = element('section', 'panel')
   const latest = points.at(-1)
   box.append(element('h3', '', MODE_LABEL[mode]))
   if (!latest) {
-    box.append(element('p', 'empty dim', selected === 'score' && !PROMPT_PROFILE[mode] ? '아직 채점 기준이 없어요' : '아직 값이 없어요'))
+    box.append(element('p', 'empty dim', '아직 값이 없어요'))
     return box
   }
   box.append(

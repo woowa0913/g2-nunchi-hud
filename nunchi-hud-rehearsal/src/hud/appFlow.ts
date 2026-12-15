@@ -153,6 +153,10 @@ export function createAppFlow(deps: FlowDeps) {
       show()
       log('NUNCHI_SCREEN menu')
     },
+    /** 요약에 보인 값이 바뀌었다 */
+    refreshRecap() {
+      if (screen === 'recap') show()
+    },
     /** 질문에 답하지 않고 대화가 시작됐다: 남은 질문은 건너뛴다(AI가 대화로 판단) */
     skipAsk() {
       if (screen === 'ask') log('NUNCHI_ASK skipped-by-speech')

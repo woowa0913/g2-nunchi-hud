@@ -2,9 +2,10 @@ import type { RecapFigure } from '../hud/recap'
 
 export function drawRecap(g: CanvasRenderingContext2D, figures: RecapFigure[], note: string, hint: string, ink: (level: number) => string) {
   const type = (size: number, weight: number) => (g.font = `${weight} ${size}px "Apple SD Gothic Neo", sans-serif`)
+  const column = 552 / figures.length
   figures.forEach(({ label, value }, i) => {
-    const x = 28 + i * 184
-    type(48, 700)
+    const x = 28 + i * column
+    type(figures.length > 3 ? 42 : 48, 700)
     g.fillStyle = ink(245)
     g.fillText(value, x, 120)
     type(19, 500)

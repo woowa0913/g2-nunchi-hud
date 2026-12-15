@@ -153,7 +153,7 @@ describe('컨트롤러 연결', () => {
     }
     expect(c.coach?.style).toBe('listen')
     expect(c.state.badge).toBe('상사 · 회의 · 경청')
-    expect(conversation(c.state, '듣는 중', 0).badge).toBe('상사 · 회의 · 경청')
+    expect(conversation(c.state, '듣는 중', 0, '').badge).toBe('상사 · 회의 · 경청')
     await c.submit('다음 상대 말이에요')
     expect(calls.at(-1)!.ctx).toMatchObject({ style: 'listen', partner: 'boss', place: 'meeting' })
     expect(calls[0].ctx).toMatchObject({ style: null, partner: null, judge: true })
@@ -176,7 +176,7 @@ describe('컨트롤러 연결', () => {
       expect(c.state.badge).toBeUndefined()
       expect(c.state.result?.styles).toBeUndefined()
       expect(c.state.result?.work).toBeUndefined()
-      expect(conversation(c.state, '듣는 중', 0)).not.toHaveProperty('badge')
+      expect(conversation(c.state, '듣는 중', 0, '')).not.toHaveProperty('badge')
     }
   })
 

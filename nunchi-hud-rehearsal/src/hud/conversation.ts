@@ -17,7 +17,7 @@ export interface Conversation {
   suggestion?: Suggestion
   page: number
   selected?: number
-  /** 상단 가운데 작은 표시(회사 모드: 상대 · 자리 · 답변 유형). 없으면 그리지 않는다 */
+  /** 상단 가운데 작은 표시(눈치 점수, 회사 모드의 상대 · 자리 · 답변 유형). 없으면 그리지 않는다 */
   badge?: string
 }
 
@@ -36,7 +36,8 @@ export function pages(s?: Suggestion) {
   return s?.kind === 'choices' ? Math.max(1, Math.ceil(s.items.length / PAGE_SIZE)) : 1
 }
 
-export function conversation(state: HudState, status: string, page: number): Conversation {
+/** score = 눈치 점수 표시. 채점하지 않는 대화면 빈 문자열 */
+export function conversation(state: HudState, status: string, page: number, score: string): Conversation {
   // 회사는 화면에 들어가는 만큼(최대 6턴) 대화 기록을 쌓고, 다른 모드는 최근 두 줄
   const chat = state.mode === 'WORK'
   const turns = state.history.slice(chat ? -6 : -2)
@@ -45,12 +46,13 @@ export function conversation(state: HudState, status: string, page: number): Con
   const suggestion = suggestionOf(state.result)
   // 문장이 끝나 AI가 해석하는 동안과, AI가 실패해 규칙 답을 보여 줄 때는 상태 줄에 그대로 알린다
   const aiNote = state.analyzing ? ANALYZING_NOTE : state.result?.aiFailed ? `${AI_FAILED_NOTE} · 규칙 답` : ''
+  const badge = [score, state.badge].filter(Boolean).join(' · ')
   return {
     mode: state.mode,
     title: [MODE_LABEL[state.mode], state.variant, state.demo && '데모'].filter(Boolean).join('  ·  '),
     status: aiNote || status, turns: chat ? turns : turns.slice(-2), suggestion, selected: state.selected,
     page: Math.max(0, Math.min(page, pages(suggestion) - 1)),
-    ...(state.badge ? { badge: state.badge } : {}),
+    ...(badge ? { badge } : {}),
     ...(chat ? { layout: 'chat' as const } : {}),
   }
 }
@@ -59,12 +61,13 @@ export function conversation(state: HudState, status: string, page: number): Con
 export function createConversationPresenter(render: (view: HudView, state: HudState) => void) {
   let last: { view: HudView; state: HudState } | undefined
   let status = '마이크 꺼짐'
+  let score = ''
   let page = 0
 
   function refresh() {
     if (!last) return
     const { view, state } = last
-    render({ ...view, conversation: conversation(state, status, page) }, state)
+    render({ ...view, conversation: conversation(state, status, page, score) }, state)
   }
 
   return {
@@ -81,6 +84,11 @@ export function createConversationPresenter(render: (view: HudView, state: HudSt
     setStatus(next: string) {
       if (status === next) return
       status = next
+      refresh()
+    },
+    setScore(next: string) {
+      if (score === next) return
+      score = next
       refresh()
     },
     scroll(delta: number) {

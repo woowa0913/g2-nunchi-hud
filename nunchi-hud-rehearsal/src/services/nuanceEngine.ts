@@ -891,7 +891,7 @@ export interface PromptProfile {
 }
 
 /** 모드별 LLM 프롬프트 재료. null인 모드는 LLM을 부르지 않고 룰로만 해석한다. */
-export const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
+export const PROMPT_PROFILE: Record<Exclude<Mode, 'PARENT'>, PromptProfile> & { PARENT: null } = {
   WORK: {
     scene: '직장·업무 대화',
     examples: '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음',

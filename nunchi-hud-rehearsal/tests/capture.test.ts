@@ -4,15 +4,16 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { lastShownAnswer, parseConversation, unjudgedTurns, type StoredConversation, type StoredRecord, type StoredTurn } from '../replay/conversation'
+import { parseConversation, unjudgedTurns, type StoredConversation, type StoredRecord, type StoredTurn, type TurnJudgment } from '../replay/conversation'
 import { findings, summarize, usedReplies } from '../replay/summary'
 import { captureMiddleware, isThisComputer } from '../scripts/captureServer'
-import { livePrompt } from '../scripts/evaluation/liveJudge'
-import { CAPTURE_PATH, type CaptureHeader, type CaptureRecord } from '../src/capture/format'
+import { livePrompt, parseGrades } from '../scripts/evaluation/liveJudge'
+import { CAPTURE_PATH, scoredAnswer, type CapturedTurn, type CaptureHeader, type CaptureRecord } from '../src/capture/format'
 import { createLiveCapture } from '../src/capture/liveCapture'
+import { createLiveScore } from '../src/capture/liveScore'
 import { createRecorder } from '../src/capture/recorder'
 import { createController, type ControllerDeps } from '../src/hud/controller'
-import { decodeByRule, type NuanceResult } from '../src/services/nuanceEngine'
+import { decodeByRule, MODE_LABEL, type Mode, type NuanceResult } from '../src/services/nuanceEngine'
 
 const header: CaptureHeader = { id: '20000101000000-abcdef', startedAt: '2000-01-01T00:00:00.000Z', mode: 'WORK', label: '시험', demo: false, engine: '시험' }
 const answer = (over: Partial<NuanceResult> = {}): NuanceResult => ({ ...decodeByRule('가나다', 'WORK'), replies: ['네, 알겠습니다', '조금 더 생각해 볼게요', '다음에 말씀해 주세요'], source: 'llm', ...over })
@@ -117,6 +118,7 @@ describe('기록 스위치', () => {
     let screen: 'menu' | 'chat' = 'menu'
     const capture = createLiveCapture({
       conversation: () => screen === 'chat' ? { mode: 'WORK', label: '시험', demo: false, engine: '시험' } : null,
+      onScore: () => {},
       fetchImpl: async (_url, init) => { sent.push(JSON.parse(String(init?.body))); return respond() },
     })
     const enter = () => { screen = 'chat'; capture.enterChat() }
@@ -153,6 +155,213 @@ describe('기록 스위치', () => {
     capture.heard('가나다')
     await afterFlush()
     expect(sent.map(record => record.type)).toEqual(['start'])
+  })
+})
+
+describe('실시간 눈치 점수', () => {
+  /** 맥이 저장은 바로 하고, 채점은 시험이 끝낼 때까지 기다리게 한다 */
+  function setup(mode: Mode = 'WORK', save: (record: CaptureRecord) => Response = () => new Response('{}')) {
+    const asked: Array<{ index: number; finish(score: number | null): Promise<void>; fail(reason: string): Promise<void> }> = []
+    const saved: CaptureRecord[] = []
+    let talking = false
+    let changes = 0
+    const capture = createLiveCapture({
+      conversation: () => talking ? { mode, label: '시험', demo: false, engine: '시험' } : null,
+      onScore: () => changes++,
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(String(init?.body))
+        if (!String(url).endsWith('/scores')) { saved.push(body); return save(body) }
+        return new Promise(resolve => {
+          const respond = async (response: Response) => { resolve(response); await afterFlush() }
+          asked.push({ index: body.index, finish: score => respond(new Response(JSON.stringify({ score }))), fail: reason => respond(new Response(reason, { status: 500 })) })
+        })
+      },
+    })
+    let result = answer()
+    const controller = createController({
+      decode: capture.decoding(async () => result = answer({ speaker: 'other' })),
+      onSpeaker: capture.decided,
+      render: (_view, state) => capture.rendered(state),
+    })
+    return {
+      capture, asked, saved, replies: () => result.replies, changes: () => changes,
+      enter() { talking = true; capture.enterChat(); controller.enter(mode, false) },
+      leave() { talking = false; capture.leaveChat() },
+      async say(text: string) { capture.heard(text); await controller.submit(text); await afterFlush() },
+    }
+  }
+  const SENTENCES = ['가나다', '라마바', '사아자']
+
+  it('첫 문장부터 점수가 나오고, 한 문장씩 평균이 바뀐다', async () => {
+    const { capture, asked, enter, say } = setup()
+    capture.setScoring(true)
+    enter()
+    expect(capture.scoreStatus()).toMatchObject({ on: true, value: null })
+    for (const text of SENTENCES) await say(text)
+    expect(capture.scoreStatus()).toEqual({ on: true, value: null, note: '채점 중 · 3문장 남음' })
+    await asked[0].finish(50)
+    expect(capture.scoreStatus()).toEqual({ on: true, value: 50, note: '채점 중 · 2문장 남음' })
+    await asked[2].finish(100)
+    expect(capture.scoreStatus().value).toBe(75)
+    await asked[1].finish(0)
+    expect(capture.scoreStatus()).toEqual({ on: true, value: 50, note: '' })
+    await say('차카타')
+    await asked[3].finish(null)
+    expect(capture.scoreStatus()).toEqual({ on: true, value: 50, note: '' })
+  })
+
+  it('맥이 문장을 저장한 뒤에 채점을 맡기고, 내 말은 맡기지 않는다', async () => {
+    const { capture, asked, saved, replies, enter, say } = setup()
+    capture.setScoring(true)
+    enter()
+    await say('가나다')
+    expect(saved.filter(({ type }) => type === 'turn').length).toBeGreaterThan(0)
+    await say(replies()[0])
+    expect(asked.map(({ index }) => index)).toEqual([0])
+  })
+
+  it('대화가 끝난 뒤에 온 채점도 점수에 넣고 알린다', async () => {
+    const { capture, asked, enter, leave, say, changes } = setup()
+    capture.setScoring(true)
+    enter()
+    for (const text of SENTENCES) await say(text)
+    leave()
+    const before = changes()
+    for (const { finish } of asked) await finish(100)
+    expect(capture.scoreStatus()).toEqual({ on: true, value: 100, note: '' })
+    expect(changes()).toBeGreaterThan(before)
+  })
+
+  it('채점하지 못한 문장은 점수에서 빼고 사정을 적는다', async () => {
+    const { capture, asked, enter, say } = setup()
+    capture.setScoring(true)
+    enter()
+    await say('가나다')
+    await asked[0].fail('시험 실패')
+    expect(capture.scoreStatus()).toMatchObject({ value: null, note: '1문장을 채점하지 못했어요 · 폰 화면을 보세요' })
+  })
+
+  it('채점은 켠 대화에서만 하고, 기록만 켠 다음 대화는 앞 대화의 점수를 이어 쓰지 않는다', async () => {
+    const { capture, asked, enter, leave, say } = setup()
+    capture.setScoring(true)
+    enter()
+    await say('가나다')
+    await asked[0].finish(100)
+    leave()
+    capture.setOn(true)
+    enter()
+    expect(capture.scoreStatus()).toMatchObject({ on: false, value: null, note: expect.stringContaining('켜면') })
+    await say('사아자')
+    expect(asked).toHaveLength(1)
+  })
+
+  it.each([['저장되면', 200], ['맥이 거절하면', 404]])('앞 대화에 늦게 온 답이 %s 다음 대화의 채점과 기록은 그대로다', async (_name, status) => {
+    let arrive: () => void = () => {}
+    const { capture, asked, enter, leave, say } = setup('WORK', record => record.type === 'turn' && record.turn.text === '늦은말' && record.turn.answers.length ? new Response('', { status }) : new Response('{}'))
+    capture.setScoring(true)
+    enter()
+    capture.heard('늦은말')
+    const decoding = capture.decoding(() => new Promise(resolve => { arrive = () => resolve(answer()) }))('늦은말', 'WORK', [], { hint: null, gapMs: null })
+    leave()
+    capture.setScoring(true)
+    enter()
+    arrive()
+    await decoding
+    await afterFlush()
+    expect(asked).toEqual([])
+    await say('가나다')
+    expect(asked).toHaveLength(1)
+  })
+
+  it('대화 도중에 켜면 앞 문장부터 채점한다', async () => {
+    const { capture, asked, enter, say } = setup()
+    capture.setOn(true)
+    enter()
+    await say('가나다')
+    capture.setScoring(true)
+    await say('라마바')
+    expect(asked.map(({ index }) => index)).toEqual([0, 1])
+  })
+
+  it('대화를 끝낸 뒤에 온 답도 그 대화의 기록에 남기고 채점한다', async () => {
+    let arrive: () => void = () => {}
+    const { capture, asked, enter, leave } = setup()
+    capture.setScoring(true)
+    enter()
+    capture.heard('가나다')
+    const decoding = capture.decoding(() => new Promise(resolve => { arrive = () => resolve(answer()) }))('가나다', 'WORK', [], { hint: null, gapMs: null })
+    leave()
+    await afterFlush()
+    expect(asked).toEqual([])
+    arrive()
+    await decoding
+    await afterFlush()
+    expect(asked.map(({ index }) => index)).toEqual([0])
+  })
+
+  it('기록을 끄면 그 뒤에 온 답은 남기지 않는다', async () => {
+    const { capture, saved, enter, say } = setup()
+    capture.setOn(true)
+    enter()
+    await say('가나다')
+    capture.heard('라마바')
+    const decoding = capture.decoding(async () => answer())('라마바', 'WORK', [], { hint: null, gapMs: null })
+    capture.setOn(false)
+    await decoding
+    await afterFlush()
+    expect(saved.filter(record => record.type === 'turn' && record.index === 1 && record.turn.answers.length)).toEqual([])
+  })
+
+  it('어느 모드든 채점한다', async () => {
+    for (const mode of Object.keys(MODE_LABEL) as Mode[]) {
+      const { capture, asked, enter, say } = setup(mode)
+      capture.setScoring(true)
+      enter()
+      await say('가나다')
+      expect(asked).toHaveLength(1)
+    }
+  })
+
+  const saved = (answers: CapturedTurn['answers'], speaker: 'other' | 'me' = 'other', index = 0): CaptureRecord => ({ type: 'turn', index, turn: { heardMs: 0, text: '가', dbfs: null, gapMs: null, decision: { speaker, by: 'llm' }, answers } })
+  const early = { step: 'early' as const, arrivedMs: 0, shownMs: 1, result: answer() }
+  const final = { ...early, step: 'final' as const }
+
+  it('화면의 답이 바뀌면 다시 맡기고, 앞 답의 채점이 늦게 와도 쓰지 않는다', async () => {
+    const finish: Array<(score: number) => void> = []
+    const score = createLiveScore(header.id, () => new Promise(resolve => finish.push(score => resolve(new Response(JSON.stringify({ score }))))), { changed: () => {}, failed: () => {} })
+    score.saved(saved([early, { ...final, shownMs: null }]))
+    score.saved(saved([early, final]))
+    for (const index of [1, 2]) score.saved(saved([final], 'other', index))
+    for (const i of [1, 2, 3]) finish[i](100)
+    await afterFlush()
+    finish[0](0)
+    await afterFlush()
+    expect(score.status()).toEqual({ on: true, value: 100, note: '' })
+  })
+
+  it('AI가 내 말로 본 문장의 뜨지 않은 답은 맡기지 않는다', () => {
+    let asks = 0
+    const score = createLiveScore(header.id, async () => { asks++; return new Response('{"score":100}') }, { changed: () => {}, failed: () => {} })
+    score.saved(saved([{ ...final, shownMs: null, result: answer({ speaker: 'me' }) }], 'me'))
+    expect(asks).toBe(0)
+  })
+
+  it('맥이 알려 준 까닭을 그대로 넘긴다', async () => {
+    const reasons: string[] = []
+    const score = createLiveScore(header.id, async () => new Response('시험 까닭', { status: 500 }), { changed: () => {}, failed: reason => reasons.push(reason) })
+    score.saved(saved([final]))
+    await afterFlush()
+    expect(reasons).toEqual(['시험 까닭'])
+  })
+
+  it('빠른 답이 뜬 동안은 기다렸다가 다듬은 답으로 한 번만 맡긴다', async () => {
+    let asks = 0
+    const score = createLiveScore(header.id, async () => { asks++; return new Response('{"score":100}') }, { changed: () => {}, failed: () => {} })
+    score.saved(saved([early]))
+    expect(asks).toBe(0)
+    score.saved(saved([early, final]))
+    score.saved(saved([early, final]))
+    expect(asks).toBe(1)
   })
 })
 
@@ -195,7 +404,7 @@ describe('맥 저장소', () => {
   const turn = { heardMs: 0, text: '가나다', dbfs: null, gapMs: null, decision: null, answers: [] }
   const answered = { ...turn, answers: [{ step: 'final', arrivedMs: 5, shownMs: 5, result: answer() }] }
   const stored = async () => JSON.parse((await call('GET', CAPTURE_PATH)).text) as StoredConversation[]
-  const PASS = { meaning: true, restraint: true, follows: true, grounded: true, tone: true, polite: true, reason: '' }
+  const FULL = { meaning: 100, restraint: 100, follows: 100, grounded: 100, tone: 100, polite: 100, reason: '' }
 
   it('이어 쓰고, 같은 문장은 마지막 것으로 읽고, 지운다', async () => {
     expect((await call('POST', path, { type: 'start', header })).status).toBe(200)
@@ -226,10 +435,10 @@ describe('맥 저장소', () => {
   it('한 문장을 채점해 저장하고, 지적한 항목만 사람의 확인을 받는다', async () => {
     await call('POST', path, { type: 'start', header })
     await call('POST', path, { type: 'turn', index: 0, turn: answered })
-    judgeAnswer = async () => ({ ...PASS, tone: false, reason: '이유' })
+    judgeAnswer = async () => ({ ...FULL, tone: 40, reason: '이유' })
     expect((await call('POST', `${path}/judgments`, { index: 0 })).status).toBe(200)
     expect(judgeSaw).toHaveLength(1)
-    expect((await stored())[0].turns[0]).toMatchObject({ judgment: { answer: 0, model: 'synthetic', verdicts: { tone: false, polite: true }, reason: '이유' }, reviews: {} })
+    expect((await stored())[0].turns[0]).toMatchObject({ judgment: { answer: 0, model: 'synthetic', grades: { tone: 40, polite: 100 }, reason: '이유' }, reviews: {} })
     expect((await call('POST', `${path}/reviews`, { index: 0, criterion: 'polite', right: true })).status).toBe(400)
     await call('POST', `${path}/reviews`, { index: 0, criterion: 'tone', right: true })
     expect((await call('POST', `${path}/reviews`, { index: 0, criterion: 'tone', right: false })).status).toBe(200)
@@ -239,7 +448,7 @@ describe('맥 저장소', () => {
   it('채점하는 동안 지운 대화를 되살리지 않는다', async () => {
     await call('POST', path, { type: 'start', header })
     await call('POST', path, { type: 'turn', index: 0, turn: answered })
-    judgeAnswer = async () => { await call('DELETE', path); return PASS }
+    judgeAnswer = async () => { await call('DELETE', path); return FULL }
     expect((await call('POST', `${path}/judgments`, { index: 0 })).status).toBe(404)
     expect(readdirSync(directory)).toEqual([])
   })
@@ -249,6 +458,25 @@ describe('맥 저장소', () => {
     expect(JSON.parse(text)).toEqual({ host: 'judge.example', model: 'synthetic' })
     environment.JUDGE_API_KEY = ''
     expect(await call('GET', `${CAPTURE_PATH}/judge`)).toEqual({ status: 500, text: '.env에 JUDGE_API_KEY가 없어요' })
+  })
+
+  it('폰에는 문장 점수만 알리고, 채점한 답은 심판에게 다시 보내지 않는다', async () => {
+    const phone = { host: '192.0.2.1:5173', origin: 'http://192.0.2.1:5173' }
+    await call('POST', path, { type: 'start', header })
+    for (const index of [0, 1]) await call('POST', path, { type: 'turn', index, turn: answered })
+    judgeAnswer = async () => ({ ...FULL, tone: 40, reason: '이유' })
+    const score = (index: number, headers = phone) => call('POST', `${path}/scores`, { index }, headers)
+    for (let again = 0; again < 2; again++) {
+      const { status, text } = await score(0)
+      expect([status, Object.keys(JSON.parse(text)), Math.round(JSON.parse(text).score)]).toEqual([200, ['score'], 90])
+    }
+    expect(judgeSaw).toHaveLength(1)
+    judgeAnswer = async () => FULL
+    expect(await score(1)).toEqual({ status: 200, text: '{"score":100}' })
+    expect((await stored())[0].turns.map(({ judgment }) => judgment?.grades.tone)).toEqual([40, 100])
+    expect((await score(0, { ...phone, origin: 'http://example.test' })).status).toBe(403)
+    expect((await call('POST', `${CAPTURE_PATH}/20000101000000-zzzzzz/scores`, { index: 0 }, phone)).status).toBe(404)
+    expect(judgeSaw).toHaveLength(2)
   })
 
   it('다른 사이트와 다른 기기는 채점을 시작할 수 없다', async () => {
@@ -274,7 +502,7 @@ describe('저장한 대화 읽기', () => {
   const other = { speaker: 'other' as const, by: 'llm' as const }
   const shown = (shownMs: number | null, over: Partial<NuanceResult> = {}) => ({ step: 'final' as const, arrivedMs: 0, shownMs, result: answer(over) })
   const read = (...records: StoredRecord[]) => parseConversation([{ type: 'start', header }, ...records].map(record => JSON.stringify(record)).join('\n'))
-  const judgment = (answered: number) => ({ answer: answered, model: 'synthetic', verdicts: { meaning: true, tone: false, polite: false }, reason: '이유' })
+  const judgment = (answered: number) => ({ answer: answered, model: 'synthetic', grades: { meaning: 100, tone: 0, polite: 50 }, reason: '이유' })
 
   it('마지막으로 뜬 답이 바뀌면 앞 답의 채점과 확인은 버리고 다시 채점할 문장으로 돌린다', () => {
     const records: StoredRecord[] = [
@@ -291,9 +519,34 @@ describe('저장한 대화 읽기', () => {
     expect(read(...records, changed, { type: 'judgment', index: 0, judgment: judgment(1) }).turns[0]).toEqual(expect.objectContaining({ judgment: judgment(1), reviews: {} }))
   })
 
-  it('안경에 뜨지 않은 답은 채점하지 않는다', () => {
-    expect(lastShownAnswer({ ...base, decision: other, answers: [shown(300), shown(null)] })).toBe(0)
-    expect(unjudgedTurns(read({ type: 'turn', index: 0, turn: { ...base, decision: null, answers: [shown(null)] } }))).toEqual([])
+  it('뜬 답을 채점하고, 뜬 답이 없으면 온 답을 채점한다. AI가 상대 말로 보지 않은 답은 뜨지 않았으면 뺀다', () => {
+    const scored = (...answers: CapturedTurn['answers']) => scoredAnswer({ ...base, decision: null, answers })
+    expect(scored(shown(300), shown(null))).toBe(0)
+    expect(scored(shown(null), shown(null))).toBe(1)
+    expect(scored(shown(null, { speaker: 'other' }), shown(null, { speaker: 'me' }))).toBe(0)
+    expect(scored(shown(null, { speaker: 'me' }), shown(null, { speaker: 'unsure' }))).toBe(-1)
+    expect(scored(shown(300, { speaker: 'unsure' }))).toBe(0)
+    expect(scored()).toBe(-1)
+  })
+
+  it('점수는 문장마다 항목 점수를 평균한 것의 평균이고, 볼 항목이 없던 문장은 뺀다. 60점보다 낮아야 지적이다', () => {
+    const turn = (index: number, grades: TurnJudgment['grades']): StoredRecord[] => [
+      { type: 'turn', index, turn: { ...base, decision: other, answers: [shown(300)] } },
+      { type: 'judgment', index, judgment: { ...judgment(0), grades } },
+    ]
+    expect(summarize([read(...turn(0, { tone: 59, polite: 61 }), ...turn(1, { meaning: 60 }), ...turn(2, {}))])).toMatchObject({ judged: 2, passed: 1, score: 60 })
+  })
+
+  it('예/아니오로 적힌 채점은 버리고 다시 채점할 문장으로 돌린다', () => {
+    const verdicts = { answer: 0, model: 'synthetic', verdicts: { tone: false }, reason: '이유' } as unknown as TurnJudgment
+    const conversation = read({ type: 'turn', index: 0, turn: { ...base, decision: other, answers: [shown(300)] } }, { type: 'judgment', index: 0, judgment: verdicts })
+    expect(unjudgedTurns(conversation)).toHaveLength(1)
+    expect(summarize([conversation])).toMatchObject({ judged: 0, score: null })
+  })
+
+  it('항목마다 0~100점을 받아들이고, 빠졌거나 범위를 벗어나면 받아들이지 않는다', () => {
+    expect(parseGrades('답: {"tone":0,"polite":100,"reason":"이유"}', ['tone', 'polite'])).toEqual({ grades: { tone: 0, polite: 100 }, reason: '이유' })
+    for (const bad of ['{}', '{"tone":true}', '{"tone":"80"}', '{"tone":101}', '{"tone":-1}']) expect(() => parseGrades(bad, ['tone'])).toThrow('tone')
   })
 
   it('심판에게 정답 없이, 앞 대화의 화자와 뜬 답만 보낸다', () => {
@@ -303,7 +556,7 @@ describe('저장한 대화 읽기', () => {
       { type: 'turn', index: 2, turn: { ...base, text: '뒷말', decision: other, answers: [] } },
     )
     const prompt = livePrompt(conversation, conversation.turns[1], 0, ['meaning', 'tone'])
-    for (const present of ['"나: 앞말"', '지금 말', '뜬 해석', '정중한 업무 말투']) expect(prompt).toContain(present)
+    for (const present of ['"나: 앞말"', '지금 말', '뜬 해석', '정중한 업무 말투', '"tone":0~100 정수']) expect(prompt).toContain(present)
     for (const absent of ['정답', '안 뜬 해석', '뒷말']) expect(prompt).not.toContain(absent)
   })
 
@@ -312,11 +565,11 @@ describe('저장한 대화 읽기', () => {
       { ...base, decision: other, answers: [{ ...shown(300), step: 'early' }, shown(900)], judgment: judgment(1) },
       { ...base, decision: { speaker: 'unsure', by: 'conflict' }, answers: [shown(null)] },
       { ...base, decision: { speaker: 'me', by: 'reply', replyIndex: 2 }, answers: [] },
-      { ...base, decision: other, answers: [shown(1200, { aiFailed: true, source: 'rule' })], judgment: { ...judgment(0), verdicts: { meaning: true } } },
-      { ...base, decision: other, answers: [shown(500)], judgment: { ...judgment(0), verdicts: { meaning: true } } },
+      { ...base, decision: other, answers: [shown(1200, { aiFailed: true, source: 'rule' })], judgment: { ...judgment(0), grades: { meaning: 100 } } },
+      { ...base, decision: other, answers: [shown(500)], judgment: { ...judgment(0), grades: { meaning: 100 } } },
     ]
     const conversation: StoredConversation = { ...header, turns: turns.map((turn, index) => ({ ...turn, index, heardMs: index * 10000, reviews: index === 0 ? { polite: false } : {} })) }
-    expect(summarize([conversation])).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiAsked: 4, aiFailed: 1, medianFirstShownMs: 500, judged: 3, passed: 2, score: 67 })
+    expect(summarize([conversation])).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiAsked: 4, aiFailed: 1, medianFirstShownMs: 500, judged: 3, passed: 2, score: 83 })
     expect(summarize([{ ...conversation, turns: conversation.turns.map(turn => ({ ...turn, judgment: undefined })) }])).toMatchObject({ judged: 0, score: null })
     expect([...usedReplies(conversation.turns)]).toEqual([[0, { answer: 1, reply: 2 }]])
     expect(findings([conversation]).map(({ turn, criterion, right }) => [turn.index, criterion, right])).toEqual([[0, 'tone', undefined], [0, 'polite', false]])

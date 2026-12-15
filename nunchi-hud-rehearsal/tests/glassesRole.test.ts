@@ -39,7 +39,7 @@ it.each(['WORK','LOVE'] as const)('keeps %s captions on SDK sides even when volu
   }})
   c.state.mode=mode
   c.hear('제가','me')
-  expect(conversation(c.state,'',0).turns.at(-1)?.who).toBe('me')
+  expect(conversation(c.state,'',0,'').turns.at(-1)?.who).toBe('me')
   await c.submit('제가 할게요',{glassesRole:'me',dbfs:-51,peakDbfs:-44,gapMs:null})
   await c.submit('언제 돼요?',{glassesRole:'other',dbfs:-10,peakDbfs:-5,gapMs:130})
   expect(calls).toBe(1)

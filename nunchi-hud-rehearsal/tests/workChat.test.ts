@@ -36,12 +36,12 @@ describe('회사 대화 기록 화면', () => {
     state.history = Array.from({ length: 8 }, (_, i) => turn(i % 2 ? 'me' : 'other', '말' + i))
     for (const mode of ['LOVE', 'PARENT', 'BLIND_DATE', 'COUPLE'] as Mode[]) {
       state.mode = mode
-      const c = conversation(state, '듣는 중', 0)
+      const c = conversation(state, '듣는 중', 0, '')
       expect(c.layout).toBeUndefined()
       expect(c.turns).toHaveLength(2)
     }
     state.mode = 'WORK'
-    const c = conversation(state, '듣는 중', 0)
+    const c = conversation(state, '듣는 중', 0, '')
     expect(c.layout).toBe('chat')
     expect(c.turns.map(t => t.text)).toEqual(['말2', '말3', '말4', '말5', '말6', '말7'])
   })

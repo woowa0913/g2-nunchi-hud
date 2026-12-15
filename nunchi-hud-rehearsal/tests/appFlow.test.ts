@@ -303,6 +303,23 @@ describe('요약 화면', () => {
     await flow.handle('double')
     expect(flow.screen).toBe('menu')
   })
+
+  it('요약이 떠 있는 동안에만 바뀐 값으로 다시 그린다', async () => {
+    let value = '–'
+    const { flow, menus } = setup({ demo: true, recap: () => ({ ...RECAP, recap: [{ label: '눈치 점수', value }] }) })
+    flow.start()
+    await flow.handle('tap')
+    flow.refreshRecap()
+    expect(menus).toHaveLength(1)
+    await flow.handle('double')
+    value = '82'
+    flow.refreshRecap()
+    expect(menus.at(-1)!.recap![0].value).toBe('82')
+    await flow.handle('tap')
+    const drawn = menus.length
+    flow.refreshRecap()
+    expect(menus).toHaveLength(drawn)
+  })
 })
 
 describe('데모 대화 진행', () => {

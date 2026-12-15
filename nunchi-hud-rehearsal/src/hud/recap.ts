@@ -8,6 +8,16 @@ export interface RecapFigure {
   value: string
 }
 
+/** 지금 안경에 보일 눈치 점수 */
+export interface ScoreStatus {
+  /** 채점하는 대화인가. 아니면 점수 칸을 두지 않는다 */
+  on: boolean
+  /** 0~100. 채점한 문장이 없으면 null */
+  value: number | null
+  /** 점수가 없거나 아직 바뀔 수 있는 까닭. 없으면 빈 문자열 */
+  note: string
+}
+
 interface Sentence {
   heardAt: number
   speaker: Speaker
@@ -60,16 +70,16 @@ export function createRecap(now: () => number = () => performance.now()) {
       sentence.answerMs = now() - sentence.heardAt
       current.replyWaiting = true
     },
-    /** 처음 부를 때 대화를 마친다. 다시 부르면 같은 요약을 돌려준다 */
-    finish(): HudView {
+    /** 처음 부를 때 대화를 마친다. 다시 부르면 같은 대화를 지금 점수로 그린다. score = 채점 기능이 없는 앱이면 null */
+    finish(score: ScoreStatus | null): HudView {
       if (!tally) throw new Error('시작하지 않은 대화는 요약할 수 없어요')
       tally.endedAt ??= now()
-      return recapView(tally, tally.endedAt - tally.startedAt)
+      return recapView(tally, tally.endedAt - tally.startedAt, score)
     },
   }
 }
 
-function recapView({ mode, variant, demo, sentences, said }: Tally, lastedMs: number): HudView {
+function recapView({ mode, variant, demo, sentences, said }: Tally, lastedMs: number, score: ScoreStatus | null): HudView {
   const others = sentences.filter(({ speaker }) => speaker === 'other')
   const answerMs = others.map(sentence => sentence.answerMs).filter(ms => ms !== null)
   return {
@@ -81,11 +91,12 @@ function recapView({ mode, variant, demo, sentences, said }: Tally, lastedMs: nu
     bottom: '탭하면 메뉴로',
     best: -1,
     recap: [
+      ...(score?.on ? [{ label: '눈치 점수', value: score.value === null ? '–' : String(score.value) }] : []),
       { label: '상대 말', value: String(others.length) },
       { label: '말한 추천', value: String(said) },
       { label: '답까지 보통', value: answerMs.length ? `${(median(answerMs) / 1000).toFixed(1)}초` : '–' },
     ],
-    recapNote: others.length ? '' : silence(sentences.length),
+    recapNote: others.length ? score?.note ?? '' : silence(sentences.length),
   }
 }
 

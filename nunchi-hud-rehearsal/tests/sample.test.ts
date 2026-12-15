@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { failedCriteria, unjudgedTurns } from '../replay/conversation'
+import { flaggedCriteria, unjudgedTurns } from '../replay/conversation'
 import { sampleConversations } from '../replay/sampleConversations'
 import { createSampleSource } from '../replay/sampleSource'
 import { findings, repliesOf, usedReplies } from '../replay/summary'
 import { REPLY_CRITERIA } from '../scripts/evaluation/judge'
 import { entries } from '../src/hud/modes'
-import { MAX_LINE, MODE_LABEL, PROMPT_PROFILE, type Mode } from '../src/services/nuanceEngine'
+import { MAX_LINE, MODE_LABEL, type Mode } from '../src/services/nuanceEngine'
 
 const now = new Date('2000-01-31T12:00:00Z')
 
@@ -35,8 +35,7 @@ describe('예시 대화', () => {
     const all = findings(conversations)
     expect(new Set(all.map(({ right }) => right))).toEqual(new Set([true, false, undefined]))
     expect(new Set(all.map(({ criterion }) => criterion))).toEqual(new Set(['meaning', 'restraint', ...REPLY_CRITERIA]))
-    const waiting = conversations.filter(conversation => unjudgedTurns(conversation).length)
-    expect(new Set(waiting.map(({ mode }) => PROMPT_PROFILE[mode] === null))).toEqual(new Set([true, false]))
+    expect(new Set(conversations.map(conversation => unjudgedTurns(conversation).length > 0))).toEqual(new Set([true, false]))
   })
 
   it('추천을 읽은 말은 그때 떠 있던 추천과 글자가 같다', async () => {
@@ -56,11 +55,11 @@ describe('예시 저장소', () => {
     vi.stubGlobal('fetch', fetchSpy)
     const source = createSampleSource(now)
     const find = async (id: string) => (await source.list()).find(conversation => conversation.id === id)
-    const { id } = (await source.list()).find(conversation => PROMPT_PROFILE[conversation.mode] && unjudgedTurns(conversation).length)!
+    const { id } = (await source.list()).find(conversation => unjudgedTurns(conversation).length)!
     for (const { index } of unjudgedTurns((await find(id))!)) await source.judge(id, index)
     expect(unjudgedTurns((await find(id))!)).toEqual([])
-    const flagged = (await find(id))!.turns.find(turn => turn.judgment && failedCriteria(turn.judgment).length)!
-    const [criterion] = failedCriteria(flagged.judgment!)
+    const flagged = (await find(id))!.turns.find(turn => turn.judgment && flaggedCriteria(turn.judgment).length)!
+    const [criterion] = flaggedCriteria(flagged.judgment!)
     await source.review(id, flagged.index, { criterion, right: false })
     expect((await find(id))!.turns[flagged.index].reviews).toEqual({ [criterion]: false })
     await source.remove(id)

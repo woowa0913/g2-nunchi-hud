@@ -1,8 +1,14 @@
 // 맥에 저장한 대화 하나를 읽는다. 채점과 사람의 확인도 같은 파일에 이어 적어, 대화를 지우면 함께 지워진다.
-import type { Criterion, Judgment } from '../scripts/evaluation/judge'
-import type { CapturedTurn, CaptureHeader, CaptureRecord } from '../src/capture/format'
+import type { Criterion } from '../scripts/evaluation/judge'
+import { scoredAnswer, type CapturedTurn, type CaptureHeader, type CaptureRecord } from '../src/capture/format'
 
-export interface TurnJudgment extends Judgment {
+/** 이보다 낮은 항목을 지적으로 본다 */
+export const FLAG_BELOW = 60
+
+export interface TurnJudgment {
+  /** 항목별 점수(0~100) */
+  grades: Partial<Record<Criterion, number>>
+  reason: string
   /** 채점한 답의 번호(turn.answers) */
   answer: number
   model: string
@@ -54,21 +60,22 @@ export function buildConversation(records: StoredRecord[]): StoredConversation {
   return { ...start.header, turns: [...turns.values()].map(withoutStaleJudgment) }
 }
 
-/** 안경에 마지막으로 뜬 답의 번호. 아무 답도 뜨지 않았으면 -1 */
-export function lastShownAnswer({ answers }: CapturedTurn): number {
-  return answers.map(answer => answer.shownMs !== null).lastIndexOf(true)
-}
-
 /** 채점할 답이 있는데 아직 채점하지 않은 문장 */
 export function unjudgedTurns({ turns }: StoredConversation): StoredTurn[] {
-  return turns.filter(turn => !turn.judgment && lastShownAnswer(turn) >= 0)
+  return turns.filter(turn => !turn.judgment && scoredAnswer(turn) >= 0)
 }
 
-export function failedCriteria({ verdicts }: Judgment): Criterion[] {
-  return (Object.keys(verdicts) as Criterion[]).filter(criterion => verdicts[criterion] === false)
+/** 문장 점수(0~100): 항목 점수의 평균. 볼 항목이 없었으면 null */
+export function sentenceScore({ grades }: TurnJudgment): number | null {
+  const values = Object.values(grades)
+  return values.length ? values.reduce((sum, grade) => sum + grade, 0) / values.length : null
 }
 
-/** 채점한 뒤에 다른 답으로 바뀌었으면 그 채점은 화면에 남은 답의 것이 아니다 */
+export function flaggedCriteria({ grades }: TurnJudgment): Criterion[] {
+  return (Object.keys(grades) as Criterion[]).filter(criterion => grades[criterion]! < FLAG_BELOW)
+}
+
+/** 다른 답을 채점했거나 항목 점수가 없는 채점(예/아니오 기록)은 버려 다시 채점하게 한다 */
 function withoutStaleJudgment(turn: StoredTurn): StoredTurn {
-  return turn.judgment && turn.judgment.answer !== lastShownAnswer(turn) ? { ...turn, judgment: undefined, reviews: {} } : turn
+  return turn.judgment && (turn.judgment.answer !== scoredAnswer(turn) || !turn.judgment.grades) ? { ...turn, judgment: undefined, reviews: {} } : turn
 }

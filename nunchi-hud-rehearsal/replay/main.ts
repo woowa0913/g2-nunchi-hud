@@ -2,8 +2,8 @@
 import type { Criterion } from '../scripts/evaluation/judge'
 import type { CapturedAnswer, CapturedTurn } from '../src/capture/format'
 import { SPEAKER_LABEL } from '../src/hud/speaker'
-import { MODE_LABEL, PROMPT_PROFILE } from '../src/services/nuanceEngine'
-import { failedCriteria, lastShownAnswer, unjudgedTurns, type StoredConversation, type StoredTurn } from './conversation'
+import { MODE_LABEL } from '../src/services/nuanceEngine'
+import { FLAG_BELOW, flaggedCriteria, sentenceScore, unjudgedTurns, type StoredConversation, type StoredTurn } from './conversation'
 import { element } from './dom'
 import { createSampleSource } from './sampleSource'
 import { savedConversations } from './source'
@@ -12,6 +12,7 @@ import type { MetricName } from './trends'
 import { trendsPage } from './trendsPage'
 
 const JUDGE_CONCURRENCY = 4
+const UNSCORED = '채점 전'
 const BY_LABEL = { glasses: '안경 화자 판정', reply: '추천 일치', llm: 'AI 판단', level: '음량', conflict: '음량과 AI가 엇갈림', default: '정보 없음' }
 const FINDING_LABEL: Record<Criterion, string> = {
   meaning: '속뜻을 놓치거나 잘못 읽음',
@@ -76,7 +77,7 @@ function findingsLink() {
 function conversationLink(conversation: StoredConversation) {
   const button = link(conversation.id, title(conversation), `${when(conversation)} · ${conversation.turns.length}문장`)
   const { score } = summarize([conversation])
-  const badge = element('span', score === null ? 'score none' : 'score', score === null ? unscoredLabel(conversation) : String(score))
+  const badge = element('span', score === null ? 'score none' : 'score', score === null ? UNSCORED : String(score))
   badge.title = '눈치 점수'
   button.append(badge)
   return button
@@ -110,22 +111,16 @@ function heading(conversation: StoredConversation) {
 function scoreBoard(conversation: StoredConversation) {
   const { judged, passed, score } = summarize([conversation])
   const waiting = unjudgedTurns(conversation).length
-  const canJudge = PROMPT_PROFILE[conversation.mode] !== null
-  const value = element('p', score === null ? 'hero none' : 'hero', score === null ? unscoredLabel(conversation) : String(score))
+  const value = element('p', score === null ? 'hero none' : 'hero', score === null ? UNSCORED : String(score))
   if (score !== null) value.append(element('small', '', ' / 100'))
-  const basis = !canJudge ? `${MODE_LABEL[conversation.mode]} 대화는 아직 채점 기준이 없어요`
-    : [
-        judged ? `채점한 ${judged}문장 중 ${passed}문장이 지적 없음` : '채점하면 지적 없는 문장의 비율이 나와요',
-        judged > 0 && waiting > 0 && `${waiting}문장은 채점 전`,
-      ].filter(Boolean).join(' · ')
+  const basis = [
+    judged ? `채점한 ${judged}문장의 평균 · ${passed}문장은 지적 없음` : '채점하면 문장 점수의 평균이 나와요',
+    judged > 0 && waiting > 0 && `${waiting}문장은 채점 전`,
+  ].filter(Boolean).join(' · ')
   const box = element('section', 'score-board')
   box.append(element('h3', '', '눈치 점수'), value, element('p', 'dim', basis))
-  if (canJudge && waiting) box.append(judgeButton(conversation, waiting))
+  if (waiting) box.append(judgeButton(conversation, waiting))
   return box
-}
-
-function unscoredLabel({ mode }: StoredConversation): string {
-  return PROMPT_PROFILE[mode] ? '채점 전' : '기준 없음'
 }
 
 function judgeButton(conversation: StoredConversation, waiting: number) {
@@ -215,8 +210,10 @@ function answerCard({ step, arrivedMs, shownMs, result }: CapturedAnswer, usedRe
 }
 
 function verdict({ judgment }: StoredTurn) {
-  const failed = failedCriteria(judgment!)
-  return element('p', failed.length ? 'verdict warn' : 'verdict dim', `심판: ${failed.length ? `${failed.map(criterion => FINDING_LABEL[criterion]).join(', ')}. ${judgment!.reason}` : '지적 없음'}`)
+  const score = sentenceScore(judgment!)
+  const flagged = flaggedCriteria(judgment!)
+  const findings = flagged.length ? `${flagged.map(criterion => `${FINDING_LABEL[criterion]} ${Math.round(judgment!.grades[criterion]!)}점`).join(', ')}. ${judgment!.reason}` : '지적 없음'
+  return element('p', flagged.length ? 'verdict warn' : 'verdict dim', `심판: ${score === null ? '' : `${Math.round(score)}점 · `}${findings}`)
 }
 
 /** 지적을 눌러도 줄이 옮겨 다니지 않게, 확인한 것도 제자리에 둔다 */
@@ -228,7 +225,7 @@ function findingsPage(): HTMLElement[] {
   box.append(...all.map(findingItem))
   return [
     element('h2', '', '심판 지적 확인'),
-    element('p', 'dim', '심판이 지적한 것만 모았습니다. 심판이 놓친 잘못은 여기서 알 수 없습니다.'),
+    element('p', 'dim', `${FLAG_BELOW}점보다 낮은 항목만 모았습니다. 심판이 놓친 잘못은 여기서 알 수 없습니다.`),
     numberList([['남은 지적', String(all.length - reviewed)], ['맞은 지적', reviewed ? `${right} / ${reviewed}` : '-']]),
     all.length ? box : element('p', 'dim', '아직 지적이 없어요. 대화를 골라 "눈치 점수 매기기"를 눌러 주세요.'),
   ]
@@ -248,11 +245,11 @@ function findingItem({ conversation, turn, criterion, right }: Finding) {
     choices.append(button)
   }
   item.append(
-    element('h3', '', FINDING_LABEL[criterion]),
+    element('h3', '', `${FINDING_LABEL[criterion]} · ${Math.round(turn.judgment!.grades[criterion]!)}점`),
     element('p', 'dim', `${title(conversation)} · ${when(conversation)} · 심판 ${turn.judgment!.model}`),
     ...before.map(({ decision, text }) => element('p', 'dim', `${SPEAKER_LABEL[decision?.speaker ?? 'unsure']}: ${text}`)),
     element('div', 'said', turn.text),
-    answerCard(turn.answers[lastShownAnswer(turn)], undefined),
+    answerCard(turn.answers[turn.judgment!.answer], undefined),
     element('p', 'verdict', `심판: ${turn.judgment!.reason}`),
     choices,
   )

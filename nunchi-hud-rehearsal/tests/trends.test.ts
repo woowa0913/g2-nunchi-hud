@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { StoredConversation, StoredTurn } from '../replay/conversation'
 import { createSampleSource } from '../replay/sampleSource'
 import { METRICS, mondayOf, STEADY_COUNT, weeklyTrends } from '../replay/trends'
-import { decodeByRule, PROMPT_PROFILE, type Mode } from '../src/services/nuanceEngine'
+import { decodeByRule, type Mode } from '../src/services/nuanceEngine'
 
 // 2000-01-31은 월요일
 const now = new Date(2000, 0, 31, 12)
@@ -12,7 +12,7 @@ function turn(index: number, { passes, shownMs = 1000, failed = false }: { passe
   return {
     index, heardMs: index * 10000, text: '가나다', dbfs: null, gapMs: null, decision: { speaker: 'other', by: 'llm' }, reviews: {},
     answers: [{ step: 'final', arrivedMs: shownMs, shownMs, result }],
-    judgment: passes === undefined ? undefined : { answer: 0, model: '시험', verdicts: { meaning: passes }, reason: '' },
+    judgment: passes === undefined ? undefined : { answer: 0, model: '시험', grades: { meaning: passes ? 100 : 0 }, reason: '' },
   }
 }
 const conversation = (day: Date, turns: StoredTurn[], over: Partial<StoredConversation> = {}): StoredConversation =>
@@ -68,7 +68,7 @@ describe('예시 주별 대화', () => {
       .filter(week => week && METRICS[metric].value(week.summary) !== null && METRICS[metric].count(week.summary) >= STEADY_COUNT).length
     for (const { mode } of modes) {
       for (const metric of ['firstAnswer', 'used', 'aiFailed'] as const) expect(steadyWeeks(mode, metric)).toBeGreaterThan(6)
-      if (PROMPT_PROFILE[mode]) expect(steadyWeeks(mode, 'score')).toBeGreaterThan(5)
+      expect(steadyWeeks(mode, 'score')).toBeGreaterThan(5)
     }
     const scored = modes.flatMap(({ weeks }) => weeks)
     expect(scored.some(week => week && week.summary.judged > 0 && week.summary.judged < STEADY_COUNT)).toBe(true)

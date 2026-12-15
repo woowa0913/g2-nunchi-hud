@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createController } from '../src/hud/controller'
-import { createRecap } from '../src/hud/recap'
+import { createRecap, type ScoreStatus } from '../src/hud/recap'
 import type { Speaker, SpeakerDecision } from '../src/hud/speaker'
 import { decodeByRule, type NuanceResult } from '../src/services/nuanceEngine'
 
@@ -21,8 +21,8 @@ function setup() {
       recap.decided(decision, 0)
       if (decision.speaker === 'other') recap.answered(0)
     },
-    values: () => recap.finish().recap!.map(({ value }) => value),
-    note: () => recap.finish().recapNote,
+    values: () => recap.finish(null).recap!.map(({ value }) => value),
+    note: () => recap.finish(null).recapNote,
   }
 }
 
@@ -78,7 +78,7 @@ describe('대화 요약', () => {
     recap.decided(me, 1)
     recap.answered(0)
     expect(values()).toEqual(['2', '0', '–'])
-    expect(recap.finish().heard).toContain('1분 미만')
+    expect(recap.finish(null).heard).toContain('1분 미만')
   })
 
   it('상대 말이 없으면 까닭을 적는다', () => {
@@ -90,13 +90,24 @@ describe('대화 요약', () => {
     expect(note()).toBe('들은 2문장이 내 말이거나 애매해서 상대 말이 없어요')
   })
 
+  it('채점하는 대화면 점수를 맨 앞에 두고, 다시 부르면 바뀐 점수로 그린다', () => {
+    const { recap, hear } = setup()
+    hear(other)
+    const status = (over: Partial<ScoreStatus>): ScoreStatus => ({ on: true, value: null, note: '', ...over })
+    expect(recap.finish(status({ note: '채점 중' }))).toMatchObject({ recap: [{ label: '눈치 점수', value: '–' }, {}, {}, {}], recapNote: '채점 중' })
+    expect(recap.finish(status({ value: 0 })).recap![0].value).toBe('0')
+    const off = recap.finish(status({ on: false, note: '꺼짐' }))
+    expect(off.recap!.map(({ label }) => label)).toEqual(['상대 말', '말한 추천', '답까지 보통'])
+    expect(off.recapNote).toBe('꺼짐')
+  })
+
   it('모드와 걸린 시간을 제목에 적고, 새 대화는 처음부터 센다', () => {
     const { recap, pass, hear, values } = setup()
     hear(other)
     pass(12 * 60_000)
-    expect(recap.finish().heard).toBe('회사 · 일잘러 · 12분')
+    expect(recap.finish(null).heard).toBe('회사 · 일잘러 · 12분')
     recap.begin({ mode: 'BLIND_DATE', demo: true })
-    expect(recap.finish().heard).toBe('소개팅 · 데모 · 1분 미만')
+    expect(recap.finish(null).heard).toBe('소개팅 · 데모 · 1분 미만')
     expect(values()).toEqual(['0', '0', '–'])
   })
 
@@ -120,6 +131,6 @@ describe('대화 요약', () => {
     for (const i of [2, 1, 0]) finish[i](decodeByRule('', 'WORK'))
     await Promise.all(talk)
     await submit(controller.state.result!.replies[0])
-    expect(recap.finish().recap!.map(({ value }) => value).slice(0, 2)).toEqual(['3', '1'])
+    expect(recap.finish(null).recap!.map(({ value }) => value).slice(0, 2)).toEqual(['3', '1'])
   })
 })

@@ -20,9 +20,9 @@ describe('눈치코치 공통 대화', () => {
     state.mode = 'PARENT'
     state.history = [{who:'me',text:'양치하자'},{who:'other',text:'더 놀래'}]
     state.live = '(듣는 중…)'
-    expect(conversation(state,'듣는 중',0).turns).toEqual(state.history)
+    expect(conversation(state,'듣는 중', 0, '').turns).toEqual(state.history)
     state.live = '뭉치랑'
-    expect(conversation(state,'듣는 중',0).turns.map(t=>t.who)).toEqual(['other','unsure'])
+    expect(conversation(state,'듣는 중', 0, '').turns.map(t=>t.who)).toEqual(['other','unsure'])
     expect(state.history).toHaveLength(2)
   })
 
@@ -42,6 +42,20 @@ describe('눈치코치 공통 대화', () => {
     expect(frames).toEqual([0,1,1,0])
   })
 
+  it('눈치 점수를 상단 표시에 넣고, 회사의 표시는 그 뒤에 잇는다', () => {
+    const badges: Array<string | undefined> = []
+    const chat = createConversationPresenter(view => badges.push(view.conversation!.badge))
+    const view = { top:'', mid:'', bottom:'', best:-1, heard:'' }
+    const { state } = createController({ render: () => {}, decode: async () => base })
+    chat.update(view, state)
+    chat.setScore('눈치 –')
+    chat.setScore('눈치 82')
+    chat.setScore('눈치 82')
+    chat.update(view, { ...state, badge: '상사 · 회의' })
+    chat.setScore('')
+    expect(badges).toEqual([undefined, '눈치 –', '눈치 82', '눈치 82 · 상사 · 회의', '상사 · 회의'])
+  })
+
   it('개별 이유가 있는 후보를 읽으면 표시한 문장으로 내 말을 판별한다', async () => {
     const c = createController({ render: () => {}, decode: async () => ({
       ...base, suggestion: {kind:'choices', items:['같이 해 볼까?', '더 놀고 싶었구나.'], reasons:['제안','공감'], preferred:1},
@@ -51,7 +65,7 @@ describe('눈치코치 공통 대화', () => {
     await c.submit('더 놀고 싶었구나.')
     expect(c.state.heardWho).toBe('me')
     expect(c.state.selected).toBe(1)
-    expect(conversation(c.state, '듣는 중', 0).suggestion).toMatchObject({ reasons:['제안','공감'] })
+    expect(conversation(c.state, '듣는 중', 0, '').suggestion).toMatchObject({ reasons:['제안','공감'] })
   })
 })
 

@@ -26,7 +26,7 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
   }
   type(21, 650)
   g.fillStyle = ink(216)
-  const title = fit(data.title, data.badge ? 150 : 353)
+  const title = fit(data.title, data.badge ? 190 : 353)
   g.fillText(title, 58, 33)
   const titleEnd = 58 + g.measureText(title).width
   type(16)

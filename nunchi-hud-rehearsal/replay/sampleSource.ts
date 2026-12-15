@@ -17,8 +17,8 @@ export function createSampleSource(now: Date): ConversationSource {
     judgeNotice: async sentences => `예시 ${sentences}문장에 미리 적어 둔 판정을 채울까요?\n\n예시라서 아무것도 보내지 않습니다.`,
     async judge(id, index) {
       await new Promise(resolve => setTimeout(resolve, JUDGE_DELAY_MS))
-      const { records, verdicts } = sampleOf(id)
-      const judgment = verdicts.get(index)
+      const { records, judgments } = sampleOf(id)
+      const judgment = judgments.get(index)
       if (!judgment) throw new Error(`예시 ${index}번 문장에 적어 둔 판정이 없어요`)
       records.push({ type: 'judgment', index, judgment })
     },
@@ -35,5 +35,5 @@ export interface Sample {
   id: string
   records: StoredRecord[]
   /** 문장 번호 → 미리 적어 둔 판정 */
-  verdicts: Map<number, TurnJudgment>
+  judgments: Map<number, TurnJudgment>
 }

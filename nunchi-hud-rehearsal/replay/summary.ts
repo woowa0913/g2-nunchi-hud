@@ -1,9 +1,9 @@
 // 기록한 대화를 셀 수 있는 숫자와 확인할 지적 목록으로 줄인다.
 import type { Criterion } from '../scripts/evaluation/judge'
-import type { CapturedTurn } from '../src/capture/format'
+import { nunchiScore, type CapturedTurn } from '../src/capture/format'
 import { suggestionOf } from '../src/hud/conversation'
 import type { NuanceResult } from '../src/services/nuanceEngine'
-import { failedCriteria, type StoredConversation, type StoredTurn } from './conversation'
+import { flaggedCriteria, sentenceScore, type StoredConversation, type StoredTurn } from './conversation'
 
 export interface Summary {
   heard: number
@@ -19,9 +19,9 @@ export interface Summary {
   /** 첫 답이 뜰 때까지 걸린 시간의 중앙값 */
   medianFirstShownMs: number | null
   judged: number
-  /** 그중 심판이 하나도 지적하지 않은 문장 수 */
+  /** 그중 지적받은 항목이 없는 문장 수 */
   passed: number
-  /** 눈치 점수(0~100): 채점한 문장 중 지적이 없는 문장의 비율. 채점하지 않았으면 null */
+  /** 눈치 점수. 채점하지 않았으면 null */
   score: number | null
 }
 
@@ -37,8 +37,8 @@ export interface Finding {
 export function summarize(conversations: StoredConversation[]): Summary {
   const turns = conversations.flatMap(conversation => conversation.turns)
   const firstShown = turns.map(firstShownMs).filter(ms => ms !== null).sort((a, b) => a - b)
-  const judged = turns.flatMap(turn => turn.judgment ?? [])
-  const passed = judged.filter(judgment => !failedCriteria(judgment).length)
+  const judged = turns.flatMap(turn => turn.judgment && sentenceScore(turn.judgment) !== null ? [turn.judgment] : [])
+  const passed = judged.filter(judgment => !flaggedCriteria(judgment).length)
   return {
     heard: turns.length,
     unsure: turns.filter(turn => turn.decision?.speaker === 'unsure').length,
@@ -49,13 +49,13 @@ export function summarize(conversations: StoredConversation[]): Summary {
     medianFirstShownMs: firstShown.length ? firstShown[Math.ceil(firstShown.length / 2) - 1] : null,
     judged: judged.length,
     passed: passed.length,
-    score: judged.length ? Math.round(passed.length / judged.length * 100) : null,
+    score: nunchiScore(judged.map(judgment => sentenceScore(judgment)!)),
   }
 }
 
 export function findings(conversations: StoredConversation[]): Finding[] {
   return conversations.flatMap(conversation => conversation.turns.flatMap(turn =>
-    turn.judgment ? failedCriteria(turn.judgment).map(criterion => ({ conversation, turn, criterion, right: turn.reviews[criterion] })) : []))
+    turn.judgment ? flaggedCriteria(turn.judgment).map(criterion => ({ conversation, turn, criterion, right: turn.reviews[criterion] })) : []))
 }
 
 export interface UsedReply {

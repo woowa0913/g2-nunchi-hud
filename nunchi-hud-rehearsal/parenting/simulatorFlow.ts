@@ -16,6 +16,7 @@ export function createAppFlow(deps:FlowDeps, nav:Pick<Location,'search'|'replace
     get menuIndex(){return flow.menuIndex},
     menu:flow.menu,
     skipAsk:flow.skipAsk,
+    refreshRecap:flow.refreshRecap,
     start(){
       // Menu movement in the shared flow is synchronous. Paint just the final row.
       if(restore){

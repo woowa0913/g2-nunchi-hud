@@ -103,10 +103,10 @@ describe('심판', () => {
     expect(criteriaOf(sample({ result: result({ signal: '', intent: '' }) }))).toEqual(['follows', 'grounded', 'tone', 'polite'])
   })
 
-  it('장면과 말투는 그 모드의 프롬프트 재료에서 오고, 재료가 없는 모드는 멈춘다', () => {
+  it('장면과 말투는 모드마다 다르고, 앱 안에 프롬프트가 없는 육아도 있다', () => {
     expect(judgePrompt(sample(), 'BLIND_DATE', ['tone'])).toContain('처음 만난 소개팅 자리')
     expect(judgePrompt(sample(), 'WORK', ['tone'])).toContain('정중한 업무 말투')
-    expect(() => judgePrompt(sample(), 'PARENT', ['tone'])).toThrow('PARENT')
+    expect(judgePrompt(sample(), 'PARENT', ['tone'])).toContain('아이 눈높이의 다정하고 짧은 반말')
   })
 
   it('판정이 빠졌거나 예/아니오가 아니면 받아들이지 않는다', () => {

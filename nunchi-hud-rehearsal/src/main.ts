@@ -38,6 +38,7 @@ const chat = createConversationPresenter((frame, state) => {
 const capture = import.meta.env.DEV
   ? (await import('./capture/liveCapture')).createLiveCapture({
       conversation: () => flow?.screen === 'chat' || flow?.screen === 'ask' ? { mode: flow.mode.mode, label: flow.mode.label, demo: flow.mode.demo, engine: LLM_ON ? LLM_LABEL : '룰' } : null,
+      onScore: showScore,
     })
   : null
 
@@ -47,6 +48,12 @@ const decodeForEntry: ControllerDeps['decode'] = (transcript, mode, context, ext
   decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly, ctx: extra?.ctx })
 
 const recap = createRecap()
+
+function showScore() {
+  const { on, value } = capture!.scoreStatus()
+  chat.setScore(on ? `눈치 ${value ?? '–'}` : '')
+  flow?.refreshRecap()
+}
 
 const controller = createController({
   calib: () => calib,
@@ -125,6 +132,7 @@ startDiagPainter(diag, () => {}, setDiag)
 
 function newConversation() {
   capture?.leaveChat()
+  capture?.enterChat()
   recap.begin(appFlow.mode)
   mic.forget()
   controller.newConversation()
@@ -160,7 +168,7 @@ flow = createAppFlow({
     capture?.enterChat()
     recap.begin(appFlow.mode)
   },
-  recap: recap.finish,
+  recap: () => recap.finish(capture?.scoreStatus() ?? null),
   mic,
   demo,
   scroll: chat.scroll,

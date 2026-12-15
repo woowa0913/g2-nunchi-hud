@@ -21,7 +21,7 @@ export interface Metric {
 
 export const METRICS = {
   score: {
-    label: '눈치 점수', explanation: '채점한 문장 중 심판이 지적하지 않은 문장의 비율입니다. 높을수록 좋습니다.',
+    label: '눈치 점수', explanation: '심판이 문장마다 여섯 항목까지 0~100점으로 매긴 점수의 평균입니다. 높을수록 좋습니다.',
     value: summary => summary.score, count: summary => summary.judged, countLabel: '채점한 문장', format: String, max: 100,
   },
   firstAnswer: {
