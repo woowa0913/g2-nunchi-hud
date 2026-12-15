@@ -99,7 +99,7 @@ function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
     '1) want: 상대가 지금 바라는 것을 한 문장으로. 앞 대화 흐름에서 읽습니다.',
     `2) signal: 신호 종류. 말 그대로가 진심이면 숨은 뜻을 지어내지 말고 "진심 어린 호감"처럼 있는 그대로 적습니다. 참고 예시(${examples})는 들어맞을 때만 씁니다.`,
     '3) intent: 속뜻을 16자 이내의 완결된 짧은 말로.',
-    `4) replies: 서로 다른 답 3개. 상대의 마지막 말에 바로 이어 할 수 있는 대답. 대화에 없는 장소·물건·사람·약속을 지어내지 않습니다. 비난·비꼼·훈계 없이 ${tone}로.`,
+    `4) replies: 서로 다른 답 3개. 상대의 마지막 말에 바로 이어 할 수 있는 대답. 상대 말을 그대로 되풀이하지 않는다. 대화에 없는 장소·물건·사람·약속을 지어내지 않습니다. 비난·비꼼·훈계 없이 ${tone}로.`,
     `5) likability: 그 답에 ${gain}가 몇 퍼센트포인트 오르내릴지 -30~30 정수. 3개 값은 서로 다르게. why: 그 답을 권하는 이유를 12자 이내로.`,
     '6) emotions: 상대의 감정 분포. 정수, 합 100.',
     `signal, intent, reply text는 한국어, 공백 포함 ${MAX_LINE}자를 넘지 않는 8~16자 한 문장.`,
@@ -121,7 +121,7 @@ function buildFastPrompt({ mode, transcript, history, hint, gapMs, shown = [] })
   return [
     `${scene}에서 마지막 말의 속뜻과 착용자가 바로 말할 답 3개를 JSON 하나로만 답하세요.`,
     `speaker: 마지막 말을 한 사람. "other"(상대) | "me"(안경 착용자, 보통 보여 준 추천 답을 읽음) | "unsure".`,
-    `signal(신호 종류), intent(속뜻), replies[].text(${tone}, 대화에 없는 사실을 지어내지 않음)는 한국어 8~16자. 말 그대로가 진심이면 그대로 적는다.`,
+    `signal(신호 종류), intent(속뜻), replies[].text(${tone}, 상대 말을 그대로 되풀이하지 않음, 대화에 없는 사실을 지어내지 않음)는 한국어 8~16자. 말 그대로가 진심이면 그대로 적는다.`,
     // 첫 화면을 빨리 띄우려고 이유(why)·감정 분포는 다듬은 답(full)에만 맡긴다(출력 토큰을 줄인다)
     'replies 3개는 서로 다르게, likability는 -30~30 정수(서로 다름).',
     '형식: {"speaker":"other","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":-5}]}',

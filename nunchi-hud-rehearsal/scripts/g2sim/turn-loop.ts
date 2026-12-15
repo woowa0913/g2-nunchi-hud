@@ -72,15 +72,17 @@ function otherPcm(name: string, src: string): string {
 }
 
 /** 상대 시점으로 내 말을 넣어 받은 추천 1번을 상대의 다음 말로 쓴다 */
-async function nextOther(mode: string, history: { who: string; text: string }[], myLine: string): Promise<string | null> {
+async function nextOther(mode: string, history: { who: string; text: string }[], myLine: string, avoid: string[]): Promise<string | null> {
   const res = await fetch(`${RELAY}/api/nunchi`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-nunchi-code': code() },
-    body: JSON.stringify({ mode, stage: 'full', transcript: myLine, history }),
+    body: JSON.stringify({ mode, stage: 'full', transcript: myLine, history, shownReplies: avoid }),
   })
   if (!res.ok) return null
   const b = (await res.json()) as { result?: { replies?: { text: string }[] } }
-  return b.result?.replies?.[0]?.text ?? null
+  // 착용자에게 보여 준 추천과 같은 말을 상대가 하면 화자 판정(추천과 같으면 나)이 시험기 탓에 틀린다
+  const norm = (t: string) => t.replace(/[\s.,!?~…]/g, '')
+  return b.result?.replies?.map(r => r.text).find(t => !avoid.some(a => norm(a) === norm(t))) ?? null
 }
 
 const sameSet = (a: string[], b: string[]) => a.length > 0 && a.filter(x => b.includes(x)).length >= 2
@@ -105,7 +107,7 @@ async function main() {
       const me = await speak(key, 'me', mine, t, mePcm(`${key}-${t}-me`, mine))
       rows.push({ ...me, turn: t, dupPrev: false })
       hist.push({ who: 'me', text: other })
-      other = m.script ? (m.script[t] ?? '') : ((await nextOther(m.mode, hist, mine)) ?? '')
+      other = m.script ? (m.script[t] ?? '') : ((await nextOther(m.mode, hist, mine, o.replies)) ?? '')
       hist.push({ who: 'other', text: mine })
     }
     await backToMenu()

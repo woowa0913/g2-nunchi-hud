@@ -56,8 +56,10 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
 
   function fetchToken(): Promise<SttToken | null> {
     if (token && now() - token.at < TOKEN_TTL_MS) return Promise.resolve(token)
+    // 토큰이 가끔 늦게 온다(중계 첫 호출). 한 번은 바로 다시 받아 보고, 그래도 안 되면 1분간 일괄 받아쓰기
     tokenReq ??= deps.relay
       .token()
+      .catch(() => deps.relay.token())
       .then(t => (token = t))
       .catch((e: unknown) => {
         console.warn('[stt] 토큰 실패:', e instanceof Error ? e.message : String(e))
