@@ -1,17 +1,7 @@
 // .env의 사내 LLM 게이트웨이 설정을 점검한다: 모델 목록, 연애 모드 한 문장 디코딩, 걸린 시간.
 // 키 값은 출력하지 않는다.
-import { readFileSync, existsSync } from 'node:fs'
 import { decodeNuance } from '../src/services/nuanceEngine'
-
-function loadEnv(): Record<string, string> {
-  const out: Record<string, string> = {}
-  if (!existsSync('.env')) return out
-  for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/)
-    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '')
-  }
-  return out
-}
+import { loadEnv } from './env'
 
 async function main() {
   const env = loadEnv()

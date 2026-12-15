@@ -1,12 +1,8 @@
 // 문장 묶음을 실제 AI로 여러 번 디코딩해 품질을 눈으로 본다. 사용: npx tsx scripts/llm-try.ts [반복 횟수]
-import { readFileSync } from 'node:fs'
 import { decodeNuance, type Mode } from '../src/services/nuanceEngine'
+import { loadEnv } from './env'
 
-const env: Record<string, string> = {}
-for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
-  const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/)
-  if (m) env[m[1]] = m[2]
-}
+const env = loadEnv()
 const opts = {
   apiKey: env.LLM_API_KEY || env.DS41_API_KEY,
   apiFormat: 'openai' as const,
