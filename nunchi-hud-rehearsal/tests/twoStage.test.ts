@@ -91,3 +91,19 @@ describe('공용 대화 HUD 상태 줄', () => {
     expect(conversation({ ...base, result: decodeByRule('네', 'WORK') }, '듣는 중', 0).status).toBe('듣는 중')
   })
 })
+
+describe('AI 답별 이유 → 선택지 이유', () => {
+  it('why를 공용 HUD 선택지 이유로 옮기고 가장 높은 답을 추천으로 둔다', async () => {
+    const { parseLlmJson } = await import('../src/services/nuanceEngine')
+    const r = parseLlmJson(JSON.stringify({ signal: '아쉬움', intent: '더 놀고 싶어요', replies: [{ text: '더 놀고 싶었구나', likability: 20, why: '공감부터' }, { text: '양치 노래 부를까?', likability: 10, why: '놀이로 연결' }, { text: '이제 자야 해', likability: -10 }] }), 'PARENT', 0)!
+    expect(r.suggestion).toEqual({ kind: 'choices', items: r.replies, reasons: ['공감부터', '놀이로 연결', ''], preferred: 0, reason: '더 놀고 싶어요' })
+    expect(parseLlmJson(JSON.stringify({ signal: 's', intent: 'i', replies: ['a', 'b', 'c'] }), 'WORK', 0)!.suggestion).toBeUndefined()
+  })
+
+  it('육아도 중계 AI로 보내고, 실패하면 규칙 + AI 응답 없음', async () => {
+    const { fetchImpl, calls } = fakeRelay({ fast: { ms: 1, status: 502 }, full: { ms: 1, status: 502 } })
+    const r = await decodeNuance('싫어! 더 놀고 싶어.', 'PARENT', relayOpts(fetchImpl))
+    expect(calls.map(c => c.body.mode)).toEqual(['PARENT', 'PARENT'])
+    expect(r.aiFailed).toBe(true)
+  })
+})

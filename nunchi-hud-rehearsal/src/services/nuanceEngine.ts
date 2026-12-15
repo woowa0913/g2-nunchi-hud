@@ -456,6 +456,20 @@ function buildPrompt(transcript: string, mode: Mode, history: string[], hint: Sp
   ].join('\n')
 }
 
+/** AI가 답마다 붙인 이유(why)를 공용 대화 HUD의 선택지 이유로 옮긴다. 이유가 하나도 없으면 붙이지 않는다 */
+function replyReasons(list: unknown, set: ReplySet, intent: string): Pick<NuanceResult, 'suggestion'> {
+  if (!Array.isArray(list) || !set.replies.length) return {}
+  const why = new Map<string, string>()
+  for (const item of list) {
+    const o = item as { text?: unknown; why?: unknown }
+    if (o && typeof o === 'object' && typeof o.why === 'string') why.set(clampLine(o.text, ''), clampLine(o.why, ''))
+  }
+  const reasons = set.replies.map(r => why.get(r) ?? '')
+  if (!reasons.some(Boolean)) return {}
+  const preferred = set.likability.reduce((best, v, i) => (v > set.likability[best] ? i : best), 0)
+  return { suggestion: { kind: 'choices', items: set.replies, reasons, preferred, reason: intent } }
+}
+
 export function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResult | null {
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
@@ -470,10 +484,13 @@ export function parseLlmJson(raw: string, mode: Mode, contextTurns: number): Nua
     return null
   }
   const weights = obj.emotions && typeof obj.emotions === 'object' ? (obj.emotions as Weights) : {}
+  const intent = clampLine(obj.intent, UNCLEAR[mode].intent)
+  const replySet = buildReplies(obj.replies ?? obj.guides ?? obj.guide, obj.likability, UNCLEAR[mode])
   return {
     signal: clampLine(obj.signal, UNCLEAR[mode].signal),
-    intent: clampLine(obj.intent, UNCLEAR[mode].intent),
-    ...buildReplies(obj.replies ?? obj.guides ?? obj.guide, obj.likability, UNCLEAR[mode]),
+    intent,
+    ...replySet,
+    ...replyReasons(obj.replies, replySet, intent),
     ...quantify(weights),
     source: 'llm',
     contextTurns,
@@ -534,8 +551,8 @@ function llmEnabled(opts: DecodeOptions): boolean {
 }
 
 export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
-  // 육아 담당자가 별도 decode를 연결하기 전까지 다른 모드 프롬프트로 보내지 않는다.
-  if (mode === 'PARENT' || !llmEnabled(opts)) return decodeByRule(transcript, mode)
+  // 육아도 중계 AI(2단계)로 본다(오너 결정 2026-12-15). 규칙 답은 AI 실패 때 폴백. 개발 게이트웨이 프롬프트는 회사·연애만 있어 규칙
+  if (!llmEnabled(opts) || (mode === 'PARENT' && opts.apiFormat !== 'relay')) return decodeByRule(transcript, mode)
   const llm =
     opts.apiFormat === 'relay'
       ? await decodeTwoStage(
