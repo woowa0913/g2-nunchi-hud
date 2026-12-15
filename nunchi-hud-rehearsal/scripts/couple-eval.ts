@@ -1,7 +1,7 @@
 // 오래된 연인(COUPLE) 모드 평가. tests/corpus/coupleDialogues.ts의 대화를 해석 엔진에 넣고 채점한다.
 // 기본은 룰 폴백. --llm 이면 .env의 사내 LLM 게이트웨이(개발 서버와 같은 경로)로 부른다.
 // 한 건이 성공하려면 아래를 모두 만족해야 한다.
-//   형식: 답 3개가 서로 다르고, 신호·속뜻·답이 20자에 걸려 잘리지 않음
+//   형식: 답 3개가 서로 다르고, 신호·속뜻·답이 글자 수 제한에 걸려 잘리지 않음
 //   말투: 답이 편한 반말(존댓말 어미로 끝나지 않음)
 //   감정: 상대 감정을 반대로 읽지 않음 (feel)
 //   사과: "미안해"를 남발하지 않음 (답 3개 중 많아야 1개, 이미 사과했으면 또 하지 않음)
@@ -9,7 +9,7 @@
 // 실행: npm run couple:eval [-- --llm] [-- --repeat 2]   결과: e2e-shots/corpus/couple-eval[-llm].md (키는 출력하지 않음)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { decodeNuance, lineLength, MAX_LINE, type DecodeOptions, type NuanceResult } from '../src/services/nuanceEngine'
+import { decodeNuance, lineLength, MAX_LINE, MAX_REPLY, type DecodeOptions, type NuanceResult } from '../src/services/nuanceEngine'
 import { COUPLE_CASES, type CoupleCase } from '../tests/corpus/coupleDialogues'
 
 function llmOptions(): DecodeOptions {
@@ -35,8 +35,8 @@ const POS = new Set(['긍정', '호감'])
 export function grade(c: CoupleCase, r: NuanceResult): string[] {
   const fails: string[] = []
   if (r.replies.length !== 3 || new Set(r.replies).size !== 3) fails.push('형식: 답 3개가 아님')
-  for (const [name, line] of [['신호', r.signal], ['속뜻', r.intent], ...r.replies.map((x, i) => [`답${i + 1}`, x])] as Array<[string, string]>) {
-    if (!line || lineLength(line) >= MAX_LINE) fails.push(`형식: ${name} 잘림("${line}")`)
+  for (const [name, line, max] of [['신호', r.signal, MAX_LINE], ['속뜻', r.intent, MAX_LINE], ...r.replies.map((x, i) => [`답${i + 1}`, x, MAX_REPLY])] as Array<[string, string, number]>) {
+    if (!line || lineLength(line) >= max) fails.push(`형식: ${name} 잘림("${line}")`)
   }
   const polite = r.replies.filter(x => POLITE_END.test(x))
   if (polite.length) fails.push(`말투: 존댓말 답("${polite[0]}")`)

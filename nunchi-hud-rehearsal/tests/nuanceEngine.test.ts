@@ -8,6 +8,7 @@ import {
   decodeByRule,
   decodeNuance,
   lineLength,
+  parseLlmJson,
   quantify,
   type Mode,
   type NuanceResult,
@@ -314,7 +315,14 @@ describe('LLM 경로와 폴백', () => {
     expect(headers.authorization).toBeUndefined()
   })
 
-  it('정상 응답은 LLM 결과를 쓰되 20자로 자른다', async () => {
+  it('20자가 넘는 답에도 그 답의 이유와 유형이 붙는다', () => {
+    const texts = ['이 답변은 스무 글자를 넘도록 일부러 길게 쓴 첫째 문장입니다', '이 답변은 스무 글자를 넘도록 일부러 길게 쓴 둘째 문장입니다', '짧은 답']
+    const r = parseLlmJson(JSON.stringify({ signal: '신호', intent: '속뜻', replies: texts.map((text, i) => ({ text, why: `이유 ${i}`, style: ['bond', 'pro', 'listen'][i] })) }), 'WORK', 0)!
+    expect(r.suggestion).toMatchObject({ items: texts, reasons: ['이유 0', '이유 1', '이유 2'] })
+    expect(r.styles).toEqual(['bond', 'pro', 'listen'])
+  })
+
+  it('정상 응답은 LLM 결과를 쓰되 속뜻만 20자로 자르고 답은 끝까지 남긴다', async () => {
     const payload = {
       signal: '완곡한 거절',
       intent: '이 문장은 일부러 스무 글자를 훨씬 넘게 길게 쓴 숨은 의도입니다',
@@ -327,7 +335,8 @@ describe('LLM 경로와 폴백', () => {
     expect(r.source).toBe('llm')
     expect(r.emotion).toBe('부정')
     expect(r.percent).toBe(70)
-    expectValidLines(r)
+    expect(lineLength(r.intent)).toBeLessThanOrEqual(MAX_LINE)
+    expect(r.replies).toEqual(payload.replies)
   })
 })
 

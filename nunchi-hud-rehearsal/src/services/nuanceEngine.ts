@@ -1,6 +1,6 @@
 // 뉘앙스 디코딩 엔진.
 // 입력: transcript, mode(Mode). 모든 모드가 한국어다.
-// 출력: signal / intent 각 1줄 + 직접 말할 답변 대안 3가지(모든 줄 20자 이내) + 감정 정량화.
+// 출력: signal / intent 각 1줄 + 직접 말할 답변 대안 3가지 + 감정 정량화.
 // 답변은 행동 지침이 아니라 그대로 소리 내어 말할 수 있는 문장이고, 상대 기분이 상하지 않게 쓴다.
 // LLM 키가 없거나 호출이 실패·지연되면 룰 기반 폴백이 같은 형식으로 답한다.
 
@@ -17,6 +17,8 @@ export const EMOTIONS = ['긍정', '부정', '호감', '비호감', '궁금', '�
 export type Emotion = (typeof EMOTIONS)[number]
 
 export const MAX_LINE = 20
+/** 답은 소리 내어 읽으므로 MAX_LINE에서 끊지 않는다. 화면 폭을 넘는 답은 대화 화면이 …로 줄인다 */
+export const MAX_REPLY = 40
 /** 직접 말할 답변은 항상 대안 3가지를 낸다. */
 export const REPLY_COUNT = 3
 
@@ -693,11 +695,16 @@ export function lineLength(s: string): number {
   return [...s].length
 }
 
-/** 20자 이내·비어 있지 않게 강제한다. */
-export function clampLine(s: unknown, fallback: string): string {
+/** max자 이내·비어 있지 않게 강제한다. */
+export function clampLine(s: unknown, fallback: string, max = MAX_LINE): string {
   const text = typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
   const base = text || fallback
-  return [...base].slice(0, MAX_LINE).join('').trim() || fallback
+  return [...base].slice(0, max).join('').trim() || fallback
+}
+
+/** 답 한 줄. 이유·유형을 답 글자로 찾으므로 답을 다듬는 곳은 모두 이것을 쓴다 */
+function clampReply(text: unknown): string {
+  return clampLine(text, '', MAX_REPLY)
 }
 
 export const LIKABILITY_LIMIT = 30
@@ -713,7 +720,7 @@ export function clampLikability(value: unknown): number {
 export type ReplySet = Pick<NuanceResult, 'replies' | 'likability'>
 
 /**
- * 답변을 정확히 3개, 각 20자 이내로 맞추고 답변마다 호감도 변화를 붙인다.
+ * 답변을 정확히 3개로 맞추고 답변마다 호감도 변화를 붙인다.
  * list 항목은 문자열이거나 { text, likability } 객체다. 모자라면 대체 문구로 채운다.
  */
 export function buildReplies(list: unknown, effects: unknown, fallback: ReplySet): ReplySet {
@@ -724,7 +731,7 @@ export function buildReplies(list: unknown, effects: unknown, fallback: ReplySet
     if (replies.length === REPLY_COUNT) return
     const isObj = typeof item === 'object' && item !== null
     const obj = item as { text?: unknown; likability?: unknown }
-    const line = clampLine(isObj ? obj.text : item, '')
+    const line = clampReply(isObj ? obj.text : item)
     if (!line || replies.includes(line)) return
     replies.push(line)
     likability.push(clampLikability(isObj ? obj.likability : Array.isArray(effects) ? effects[i] : undefined))
@@ -980,7 +987,7 @@ function replyReasons(list: unknown, set: ReplySet, intent: string): Pick<Nuance
   const why = new Map<string, string>()
   for (const item of list) {
     const o = item as { text?: unknown; why?: unknown }
-    if (o && typeof o === 'object' && typeof o.why === 'string') why.set(clampLine(o.text, ''), clampLine(o.why, ''))
+    if (o && typeof o === 'object' && typeof o.why === 'string') why.set(clampReply(o.text), clampLine(o.why, ''))
   }
   const reasons = set.replies.map(r => why.get(r) ?? '')
   if (!reasons.some(Boolean)) return {}
@@ -1027,7 +1034,7 @@ function workFields(obj: Record<string, unknown>, replies: string[]): Pick<Nuanc
   if (Array.isArray(obj.replies)) {
     for (const item of obj.replies) {
       const o = item as { text?: unknown; style?: unknown }
-      if (o && typeof o === 'object' && isStyle(o.style)) byText.set(clampLine(o.text, ''), o.style)
+      if (o && typeof o === 'object' && isStyle(o.style)) byText.set(clampReply(o.text), o.style)
     }
   }
   const styles = replies.map(r => byText.get(r))
