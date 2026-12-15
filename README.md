@@ -1,5 +1,14 @@
 # 눈치코치 (Nunchi Coach)
 
+## 소개 영상
+
+[![소개 영상 대표 장면: 연인 모드 안경 화면에 '칭찬을 기다리는 중'과 추천 답 3개가 뜬 모습](docs/media/nunchi-coach-ad_v3-thumb.jpg)](docs/media/nunchi-coach-ads_v3-v4.mp4)
+
+▶ [소개 영상 보기(mp4, 약 1분 45초)](docs/media/nunchi-coach-ads_v3-v4.mp4) — 광고 v3(45초) + 모드별 v4(연애·육아·회사 각 20초)
+
+- 등장인물은 AI로 생성한 가상 인물입니다.
+- v3 3막 여자 착용 장면의 안경 문구는 개발 중인 목표 문구입니다.
+
 ## 공통 메뉴에서 모드별 작업 시작하기
 
 실행 앱은 `nunchi-hud-rehearsal/`입니다. 이 폴더에서 `npm ci` 후 `npm run dev`로 시작합니다. 최초 실행 시 음성 모델을 내려받습니다. 다른 터미널에서 같은 폴더의 `npm run simulate`를 실행합니다.
