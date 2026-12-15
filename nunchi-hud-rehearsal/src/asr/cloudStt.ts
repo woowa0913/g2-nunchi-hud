@@ -143,8 +143,10 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
     }
     socket.onerror = () => console.warn('[stt] 실시간 연결 오류')
     socket.onclose = (ev?: CloseEvent) => {
+      // 우리가 닫은 옛 연결(close(), 모드 전환)은 무시한다. 예전에는 이때도 1분 쿨다운이 걸려 다음 모드가 통째로 일괄 받아쓰기였다
+      if (ws !== socket) return
       // 닫힌 까닭(코드·서버 사유)만 남긴다. 받아쓴 글자는 남기지 않는다
-      if (ws === socket) console.warn(`[stt] 실시간 연결 닫힘 ${open ? '(사용 중)' : '(열리기 전, 1분 일괄 받아쓰기)'} code=${ev?.code ?? '-'} ${String(ev?.reason ?? '').slice(0, 80)}`)
+      console.warn(`[stt] 실시간 연결 닫힘 ${open ? '(사용 중)' : '(열리기 전, 1분 일괄 받아쓰기)'} code=${ev?.code ?? '-'} ${String(ev?.reason ?? '').slice(0, 80)}`)
       if (!open) markDown() // 열리기 전에 닫힘 = 이 기기에서 막힘
       drop(socket)
     }

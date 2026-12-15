@@ -83,6 +83,20 @@ describe('ElevenLabs 실시간 받아쓰기', () => {
     expect(await done).toBe('네 알겠습니다')
   })
 
+  it('우리가 닫은 연결(모드 전환)은 쿨다운을 걸지 않아 다시 들어오면 바로 실시간으로 붙는다', async () => {
+    const tokenFn = vi.fn(token)
+    const { stt } = make({ token: tokenFn })
+    stt.warm()
+    await flush()
+    const first = FakeSocket.last!
+    stt.close() // 열리기 전에 닫아도(open=false) 우리 쪽 닫기
+    first.close()
+    stt.warm()
+    await flush()
+    expect(tokenFn).toHaveBeenCalledTimes(2)
+    expect(FakeSocket.last).not.toBe(first)
+  })
+
   it('토큰을 두 번(바로 재시도 포함) 못 받으면 그 덩어리는 일괄 받아쓰기로, 1분 동안은 실시간을 다시 시도하지 않는다', async () => {
     const tokenFn = vi.fn(async (): Promise<SttToken> => {
       throw new Error('token HTTP 503')
