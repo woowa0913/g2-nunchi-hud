@@ -76,6 +76,18 @@ describe('심판', () => {
     expect(() => parseJudgment('{}', ['tone'])).toThrow('tone')
   })
 
+  it('OpenAI 요청은 생각까지 담을 max_completion_tokens를 쓰고, 추론 모델이 거절할 수 있는 값은 보내지 않는다', async () => {
+    let body: Record<string, unknown> = {}
+    const judge = createJudge(options, async (_url, init) => {
+      body = JSON.parse(String(init?.body))
+      return reply(JSON.stringify({ meaning: true, ...REPLIES_PASS }))
+    })
+    await judge(sample(), 'WORK')
+    expect(body).toMatchObject({ model: 'synthetic', max_completion_tokens: 25000 })
+    expect(body).not.toHaveProperty('max_tokens')
+    expect(body).not.toHaveProperty('temperature')
+  })
+
   it('잘못된 답은 다시 묻고, 계속 실패하면 점수를 지어내지 않고 멈춘다', async () => {
     const answers = [() => reply('모름'), () => reply(JSON.stringify({ meaning: true, ...REPLIES_PASS }))]
     const judge = createJudge(options, async () => answers.shift()!())
