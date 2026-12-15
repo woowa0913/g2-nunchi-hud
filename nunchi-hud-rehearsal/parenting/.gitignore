@@ -1,0 +1,13 @@
+/coach-results.json
+/replay-results.json
+/sample.pcm
+/holdout-results.json
+/node_modules/
+/dialogues/
+/dialogue-results.json
+/bench/**/*.json
+/holdout-*.json
+*.sqlite*
+__pycache__/
+*.pyc
+.env*
