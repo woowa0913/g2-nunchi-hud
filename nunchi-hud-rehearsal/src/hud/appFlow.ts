@@ -13,6 +13,7 @@ export interface FlowDeps {
   mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
   demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
   /** 모드 선택 화면을 안경·폰에 그린다 */
+  scroll?: (delta: number) => void
   showMenu: (view: HudView) => void
   /** 데모 음성(맥 G2 Simulator)을 쓸 수 있는가 */
   demoEnabled?: () => boolean
@@ -127,7 +128,7 @@ export function createAppFlow(deps: FlowDeps) {
         }
         return deps.controller.tap()
       }
-      // 대화 중 위/아래 밀기는 무시한다
+      if (input === 'up' || input === 'down') deps.scroll?.(input === 'up' ? -1 : 1)
     },
   }
 }

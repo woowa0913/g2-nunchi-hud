@@ -8,6 +8,9 @@ import { DEFAULT_CALIB, SPEAKER_LABEL, classifyByLevel, decideSpeaker, matchRepl
 
 export interface HudView {
   menu?: boolean
+  menuIcons?: Mode[]
+  parentIcon?: Mode
+  conversation?: import('./conversation').Conversation
   /** 신호 줄: signal · 현재 모드 + 가장 큰 감정 (대화 줄 바로 아래) */
   top: string
   /** 중앙: intent */
@@ -328,7 +331,10 @@ export function createController(deps: ControllerDeps) {
       if (!trimmed) return
       clearNotice()
       state.live = ''
-      const replyMatch = state.result ? matchReply(trimmed, state.result.replies) : null
+      const suggestion = state.result?.suggestion
+      const shownReplies = suggestion?.kind === 'choices' ? suggestion.items
+        : suggestion?.kind === 'message' ? [suggestion.text] : state.result?.replies ?? []
+      const replyMatch = matchReply(trimmed, shownReplies)
       const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
       const level = replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
@@ -336,7 +342,7 @@ export function createController(deps: ControllerDeps) {
       state.history = [...state.history, turn].slice(-(HISTORY_LIMIT + 1))
       if (replyMatch) return settle(decideSpeaker({ replyMatch, level }), trimmed, turn, null, ++seq)
       const mine = ++seq
-      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies: state.result?.replies ?? [] })
+      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies })
       if (mine !== seq) return
       const llm = result.source === 'llm' && !replyOnly ? (result.speaker ?? null) : null
       settle(decideSpeaker({ replyMatch: null, level, llm, firstTurn: context.length === 0 }), trimmed, turn, result, mine)

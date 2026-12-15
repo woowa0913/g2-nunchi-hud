@@ -1,4 +1,5 @@
-import { drawMenu } from './glasses/menuCanvas'
+import { drawIcon } from './glasses/icons'
+import { drawHud } from './glasses/menuCanvas'
 // 폰/브라우저 쪽 화면. 576×288 HUD 미리보기 + 텍스트 입력 + 버튼.
 // 시뮬레이터가 안 뜰 때 이 화면이 시연 폴백이 된다.
 
@@ -33,7 +34,7 @@ export function mountUi(handlers: UiHandlers) {
   app.innerHTML = `
     <main class="panel">
       <header>
-        <h1>눈치코치</h1>
+        <h1><canvas id="brand" width="64" height="64" aria-hidden="true"></canvas>눈치코치</h1>
         <div id="status" class="status">연결 중…</div>
       </header>
       <section class="hud" aria-live="polite">
@@ -69,6 +70,7 @@ export function mountUi(handlers: UiHandlers) {
       <p class="help">안경 조작 · ${GLASSES_HELP.menu} · ${GLASSES_HELP.next} · ${GLASSES_HELP.mic} · ${GLASSES_HELP.back} · ${GLASSES_HELP.exit}</p>
     </main>
   `
+  drawIcon(app.querySelector<HTMLCanvasElement>('#brand')!.getContext('2d')!, 'brand', 0, 0, 64, '#69e990')
   topEl = app.querySelector('#hud-top')!
   midEl = app.querySelector('#hud-mid')!
   bottomEl = app.querySelector('#hud-bottom')!
@@ -131,8 +133,8 @@ export function setDiag(text: string) {
 
 export function renderPreview(view: HudView, state: HudState) {
   if (!topEl) return
-  topEl.parentElement!.classList.toggle('menu', !!view.menu)
-  if (view.menu) drawMenu(document.querySelector<HTMLCanvasElement>('#menu-preview')!, view, true)
+  topEl.parentElement!.classList.toggle('menu', !!view.menu || !!view.conversation)
+  if (view.menu || view.conversation) drawHud(document.querySelector<HTMLCanvasElement>('#menu-preview')!, view, true)
   for (const id of ['btn-reset','btn-mic','say-input']) {
     document.querySelector<HTMLButtonElement>('#' + id)!.disabled = !!view.menu
   }
@@ -168,7 +170,8 @@ function injectStyles() {
     .panel { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 640px;
       margin: 0 auto; padding: 24px; box-sizing: border-box; }
     header { display: flex; align-items: center; justify-content: space-between; }
-    h1 { font-size: 18px; font-weight: 600; margin: 0; }
+    #brand { width: 28px; height: 28px; }
+    h1 { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; margin: 0; }
     .status { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #3E3E3E; color: #A7A7A7; }
     .status-ok { color: #3CFA44; border-color: #3CFA44; }
     .status-warn { color: #FFB020; border-color: #FFB020; }
