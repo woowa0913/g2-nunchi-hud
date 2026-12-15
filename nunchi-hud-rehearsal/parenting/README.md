@@ -61,3 +61,14 @@ python3 -B bench/report_lens.py "$OUT" --video "$OUT/parenting.mp4" >"$OUT/repor
 - 초당 8번 576×288 시뮬레이터 화면을 확인한다. 가운데에서 양쪽 글자가 어긋났을 가능성이 있는 프레임, 대화 중간에 자막 전체가 빈 구간, 조언 표시 시간을 표시한다. 샘플 사이의 깜빡임은 놓칠 수 있다. 말풍선이 커지는 과정도 경고로 잡힐 수 있다.
 - `cd .. && npm test`로 로컬 테스트를 실행한다. `../node_modules/.bin/tsx eval.ts --replay`는 앞서 저장한 텍스트 결과를 다시 채점한다. `--replay` 없이 모델 비교나 음성 실험을 실행하면 API를 호출한다.
 - `../node_modules/.bin/tsx bench/check-events.ts`는 API 사용량이 발생하는 별도 통합 검사다. 합성 대화로 일상 대화 제외, 주요 사건 1건 기록, 다음 대화에서 해당 사건 검색을 확인한다. 임시 저장소를 만들고 종료할 때 지운다.
+
+## 실기기 QR과 컴퓨터 모니터
+
+신뢰하는 개인 핫스팟에 컴퓨터와 Even 앱을 실행할 폰을 연결한다. HTTP로 화면과 음성이 전송되므로 공용망에서는 사용하지 않는다. 참여자 동의를 받고 시연이 끝나면 Ctrl+C로 종료한다.
+
+1. nunchi-hud-rehearsal 폴더에서 `npm ci`와 `npm ci --prefix parenting`을 실행한다.
+2. 서버 환경 변수에 `NUNCHI_ELEVENLABS_API_KEY`, `NUNCHI_JEV_API_KEY`, `NUNCHI_OPENAI_API_KEY`를 설정한다. Mac은 기존 tidy-glass 키체인 항목도 사용한다. 키는 저장소에 넣지 않는다.
+3. `npm run parenting:device -- <컴퓨터IPv4> <폰IPv4>`에 실제 주소를 넣는다. 컴퓨터에서 http://127.0.0.1:5227/ 을 열고 폰의 Even 앱에서 QR을 스캔한다. 폰 IP 하나만 5175 포트로 접속할 수 있다.
+4. 육아 화면에서 탭하면 G2 음성이 Scribe v3 Live로 전달된다. 첫 목소리가 오른쪽 부모다. 반대라면 폰에서 첫 화자 설정을 바꾼다. 탭으로 일시정지하고 두 번 탭하면 팀 메뉴로 돌아간다.
+
+모니터는 육아 화면의 전송 전 미리보기를 표시한다. 실제 렌즈 수신을 보장하지 않는다. 마지막 화면은 메모리에서 약 3.5초 후 만료된다. 이 서버는 육아 기억을 읽거나 저장하지 않으며 다른 모드용 API를 제공하지 않는다.

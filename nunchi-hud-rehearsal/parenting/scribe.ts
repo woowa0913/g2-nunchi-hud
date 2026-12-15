@@ -3,12 +3,13 @@ import type { Server } from 'node:http'
 import { token } from './coach'
 import { relayQueue } from './relayQueue'
 
-export function attachScribe(server:Server, address:string) {
+export function attachScribe(server:Server, address:string,phone?:string) {
   const relay=new WebSocketServer({noServer:true,maxPayload:32000})
   let playing:WebSocket|undefined
   server.on('upgrade',(req,socket,head)=>{
     if(req.url!=='/parenting/scribe'&&req.url!=='/parenting/playback')return
-    if(req.headers.host!==address||req.headers.origin!=='http://'+address){
+    if((phone&&(req.socket.remoteAddress!==phone||req.url!=='/parenting/scribe'))||
+      req.headers.host!==address||req.headers.origin!=='http://'+address){
       socket.destroy()
       return
     }

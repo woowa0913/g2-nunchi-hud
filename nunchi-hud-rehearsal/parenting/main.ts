@@ -53,7 +53,26 @@ function screenRows(){
   }
   return view.rows
 }
-const present=preview(document.querySelector('canvas')!)
+declare const __PARENT_DEVICE__:boolean
+const device=typeof __PARENT_DEVICE__!=='undefined'&&__PARENT_DEVICE__
+const canvas=document.querySelector('canvas')!
+const present=preview(canvas)
+if(device){
+  source.querySelectorAll('option').forEach(o=>{if(o.value!=='mic')o.remove()})
+  source.value='mic'
+  el('memory').hidden=true
+  let sending=false
+  setInterval(()=>{
+    if(sending||document.hidden)return
+    sending=true
+    canvas.toBlob(blob=>{
+      if(!blob){sending=false;return}
+      const counts=[roles.count,turns.filter(t=>t.who==='me').length,turns.filter(t=>t.who==='other').length,Number(mic)]
+      void fetch('/parenting/frame',{method:'POST',body:blob,headers:{'X-Roles':counts.join(',')},
+        signal:AbortSignal.timeout(1500)}).catch(()=>{}).finally(()=>{sending=false})
+    })
+  },220)
+}
 let refresh=0,expire=0,readUntil=0
 function scheduleCaption(){
   if(refresh)return
@@ -556,7 +575,7 @@ async function memoryOp(operation:'list'|'clear'){
   }catch{list.textContent='기억 처리에 실패했어요.'}
 }
 const remember=el<HTMLInputElement>('remember')
-const stored=localStorage.getItem('parenting.events')
+const stored=device?'off':localStorage.getItem('parenting.events')
 remember.checked=stored===null?typeof __PARENT_MEMORY__!=='undefined'&&__PARENT_MEMORY__:stored==='on'
 remember.onchange=()=>{
   localStorage.setItem('parenting.events',remember.checked?'on':'off')

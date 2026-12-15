@@ -1,0 +1,21 @@
+<!doctype html><meta charset=utf-8><title>눈치코치 · G2</title>
+<style>body{background:#101312;color:#ddd;font:500 18px system-ui;margin:auto;width:min(92vw,165vh);display:grid;align-content:center;height:100vh}header{display:flex;justify-content:space-between;margin:0 8px 18px}span{color:#99c9aa}canvas{background:black;border-radius:22px;width:100%}</style>
+<header>눈치코치　·　G2<span>안경 연결 대기 중</span></header><canvas width=576 height=288></canvas>
+<script>
+const ctx=document.querySelector('canvas').getContext('2d'),statusLabel=document.querySelector('span')
+async function update(){
+  try{
+    const res=await fetch('/frame',{cache:'no-store',signal:AbortSignal.timeout(1500)})
+    if(res.status!==200)throw Error()
+    const [count,me,other,on]=res.headers.get('X-Roles').split(',')
+    const bitmap=await createImageBitmap(await res.blob())
+    ctx.drawImage(bitmap,0,0)
+    bitmap.close()
+    statusLabel.textContent=on==='1'?'목소리 '+count+'명　·　왼쪽 '+other+' / 오른쪽 '+me:'마이크 대기'
+  }catch{
+    ctx.clearRect(0,0,576,288)
+    statusLabel.textContent='안경 연결 대기 중'
+  }finally{setTimeout(update,150)}
+}
+update()
+</script>
