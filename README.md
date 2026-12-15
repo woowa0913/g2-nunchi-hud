@@ -1,4 +1,4 @@
-# 눈치 HUD (Nunchi HUD)
+# 눈치코치 (Nunchi Coach)
 
 Even Realities G2 안경용 앱. 대면 대화에서 상대가 방금 한 말의 숨은 뜻(돌려 말하기·반어법·속마음)을 읽어
 576×288 HUD에 4단(상대 말 → 신호·감정 → 숨은 뜻 → 바로 말할 수 있는 답 3개와 예상 호감도)으로 보여 줍니다.
@@ -13,7 +13,7 @@ Even Realities G2 안경용 앱. 대면 대화에서 상대가 방금 한 말의
 ## Even Hub 상태
 
 - 패키지 `com.woowa0913.nunchihud`, 버전 1.0.0, 채널 **beta**(비공개). 공개 심사는 제출하지 않음
-- 폰에 설치: 초대 메일의 베타 테스터 초대를 수락 → Even 앱에서 눈치 HUD 베타 빌드 설치
+- 폰에 설치: 초대 메일의 베타 테스터 초대를 수락 → Even 앱에서 눈치코치 베타 빌드 설치
 
 ## 폴더 구조
 
@@ -59,7 +59,7 @@ npm run e2e:g2sim        # G2 Simulator(0.7.0+) 로컬 모드 자동 검증 12�
 npm run corpus           # 텍스트 대화 코퍼스(시뮬레이터·음성 없음): 해석 표 + 화자 구분 정확도. -- --llm 이면 중계 LLM(e2e-shots/corpus/)
 ```
 
-- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치 HUD**를 고르고 실행.
+- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치코치**를 고르고 실행.
   런처가 캐시에 `public/voice`를 복사하고 `npm run model`로 확인한다(apps.json `copyFromWorktree`·`prepare`)
 - 폰은 모델을 받은 뒤 형식(HTML 아님)·크기 59,707,625B·SHA-256을 확인하고 쓴다. 실패하면 진단에 원인이 그대로 나오고,
   실패한 받아쓰기 워커는 버리고 다음 시도에 새로 만든다. SDK 오디오 이벤트 로그(PCM 원음)는 `src/bridgePrivacy.ts`가 막는다
