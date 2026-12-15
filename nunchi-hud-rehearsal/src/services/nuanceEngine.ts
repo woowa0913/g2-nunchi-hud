@@ -299,13 +299,43 @@ export const RULES: Rule[] = [
   },
   // ── 오래된 연인 모드: 1년 넘게 사귄 사이의 돌려 말하기. 답변은 편한 반말 ───────────────
   {
+    id: 'couple-empty-sorry',
+    mode: 'COUPLE',
+    pattern: /미안하면 다|말로만|맨날 미안/,
+    signal: '말뿐인 사과에 화남',
+    intent: '행동으로 보여 줘',
+    replies: ["말로만 한 거 맞아", "이번엔 행동으로 보여 줄게", "뭐부터 바꾸면 좋을지 말해 줘"],
+    likability: [10, 15, 10],
+    emotions: { 부정: 45, 적개심: 35, 질의: 20 },
+  },
+  {
+    id: 'couple-angry-joke',
+    mode: 'COUPLE',
+    pattern: /재밌어\?|재밌냐|웃겨\?|장난해\?|장난이야\?|진지해|웃지 마/,
+    signal: '장난에 화남',
+    intent: '장난으로 넘기지 마',
+    replies: ["장난이 지나쳤어, 그만할게", "진지하게 들을게", "기분 상했지, 안 그럴게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 45, 적개심: 35, 비호감: 20 },
+  },
+  {
+    id: 'couple-dismissive',
+    mode: 'COUPLE',
+    pattern: /그게 끝이야|(항상|맨날|늘) 그런 식|너무한다|너무하네|성의(가)? ?없|귀찮아\?|건성/,
+    signal: '무심함에 화남',
+    intent: '성의를 보여 달라는 뜻',
+    replies: ["내가 건성으로 넘겼네", "다시 제대로 들을게", "지금부터 제대로 챙길게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 50, 적개심: 30, 비호감: 20 },
+  },
+  {
     id: 'couple-sorry-what',
     mode: 'COUPLE',
     pattern: /뭐가 미안|뭘 잘못|왜 화났는지|뭐가 문제인지/,
     signal: '사과 검증',
     intent: '이유를 알길 바라',
-    replies: ["네 마음 몰라줘서 미안해", "내가 뭘 놓쳤는지 알려 줘", "이번엔 끝까지 들을게"],
-    likability: [15, 10, 10],
+    replies: ["건성으로 넘긴 거 맞아", "내가 뭘 놓쳤는지 알려 줘", "이번엔 끝까지 들을게"],
+    likability: [10, 15, 10],
     emotions: { 부정: 45, 적개심: 30, 질의: 25 },
   },
   {
@@ -324,7 +354,7 @@ export const RULES: Rule[] = [
     pattern: /남들은|다른 커플|(친구|걔)\S*(는|네) |(남자|여자)친구는|부럽|(써|해|사) ?(준대|줬대)/,
     signal: '비교로 돌려 말하기',
     intent: '나도 그렇게 해 줘',
-    replies: ["나도 그렇게 해 주고 싶어", "우리도 이번 주에 해 볼까?", "미안, 내가 무심했지"],
+    replies: ["나도 그렇게 해 주고 싶어", "우리도 이번 주에 해 볼까?", "내가 좀 더 챙길걸 그랬다"],
     likability: [15, 10, 10],
     emotions: { 부정: 45, 궁금: 30, 호감: 25 },
   },
@@ -344,8 +374,8 @@ export const RULES: Rule[] = [
     pattern: /잘[~\s]*한다|잘했네|대단하다|퍽이나|참 좋겠다|어련하시겠어/,
     signal: '반어법 감지',
     intent: '칭찬 아닌 서운함',
-    replies: ["내가 잘못했어, 미안해", "서운했구나, 말해 줘", "다음엔 안 그럴게"],
-    likability: [15, 10, 10],
+    replies: ["내가 깜빡한 거 맞아", "지금 바로 할게", "다음엔 미리 챙길게"],
+    likability: [10, 15, 10],
     emotions: { 부정: 45, 적개심: 35, 비호감: 20 },
   },
   {
@@ -354,7 +384,7 @@ export const RULES: Rule[] = [
     pattern: /상처|서운했|속상했|기분 나빴|마음 아팠/,
     signal: '상처 고백',
     intent: '사과와 공감을 원해',
-    replies: ["미안해, 상처 줘서", "말해 줘서 고마워", "내가 생각이 짧았어"],
+    replies: ["그 말은 내가 심했어", "어떤 말이 걸렸는지 말해 줘", "상처 줘서 미안해"],
     likability: [15, 10, 10],
     emotions: { 부정: 55, 비호감: 25, 호감: 20 },
   },
@@ -364,7 +394,7 @@ export const RULES: Rule[] = [
     pattern: /듣고 있(긴|어|니|는)|내 말 (안 )?듣|내 얘기 (안 )?듣/,
     signal: '경청 요구',
     intent: '집중해 달라는 뜻',
-    replies: ["미안, 다시 말해 줘", "지금부터 집중할게", "끝까지 들을게"],
+    replies: ["딴생각했어, 다시 말해 줘", "지금부터 집중할게", "끝까지 들을게"],
     likability: [15, 10, 10],
     emotions: { 부정: 50, 적개심: 25, 질의: 25 },
   },
@@ -374,7 +404,7 @@ export const RULES: Rule[] = [
     pattern: /관심(은|이|도)? ?(있|없)|나 안 좋아하|사랑하긴 해|나한테 신경/,
     signal: '관심 확인',
     intent: '표현해 주길 바라',
-    replies: ["당연하지, 표현을 못 했어", "미안, 요즘 소홀했지", "지금부터 더 신경 쓸게"],
+    replies: ["당연하지, 표현을 못 했어", "요즘 내가 좀 소홀했지", "오늘은 네 얘기만 들을게"],
     likability: [15, 10, 10],
     emotions: { 부정: 50, 궁금: 25, 질의: 25 },
   },
@@ -384,7 +414,7 @@ export const RULES: Rule[] = [
     pattern: /폰만|핸드폰만|휴대폰만|게임만|유튜브만/,
     signal: '관심 요구',
     intent: '나를 봐 달라는 뜻',
-    replies: ["미안, 내려놓을게", "지금부터 너만 볼게", "우리 얘기하자"],
+    replies: ["알겠어, 폰 내려놓을게", "지금부터 너만 볼게", "우리 얘기하자"],
     likability: [15, 10, 10],
     emotions: { 부정: 50, 비호감: 25, 확신: 25 },
   },
@@ -404,8 +434,8 @@ export const RULES: Rule[] = [
     pattern: /괜찮(아|다니까|다고)|됐어|아니야,? 됐|신경 쓰지 마|아무것도 아니|말 안 할래/,
     signal: '괜찮지 않음',
     intent: '서운한데 참는 중',
-    replies: ["내가 서운하게 했지?", "말해 줄 때까지 기다릴게", "미안해, 내가 무심했어"],
-    likability: [10, 10, 15],
+    replies: ["내가 서운하게 했지?", "말해 줄 때까지 기다릴게", "아까 내 말이 걸렸구나"],
+    likability: [15, 10, 10],
     emotions: { 부정: 50, 비호감: 25, 적개심: 25 },
   },
   {
@@ -454,7 +484,7 @@ export const RULES: Rule[] = [
     pattern: /변했|변한 것|예전(엔|에는|이랑|처럼)|처음(엔|에는)|요즘 (왜|좀) 그래|식었/,
     signal: '애정 확인 요청',
     intent: '예전처럼 대해 줘',
-    replies: ["내가 요즘 무심했지, 미안", "마음은 그대로야", "이번 주말은 너랑만 있을게"],
+    replies: ["내가 요즘 좀 무심했지", "어떤 게 제일 달라졌어?", "이번 주말은 너랑만 있을게"],
     likability: [15, 10, 10],
     emotions: { 부정: 45, 궁금: 30, 호감: 25 },
   },
@@ -464,8 +494,8 @@ export const RULES: Rule[] = [
     pattern: /연락(이|도|을)? ?(없|안)|왜 (답|전화|연락)|답장|읽씹|전화(도|를)? ?안/,
     signal: '연락 서운함',
     intent: '걱정했고 서운했어',
-    replies: ["걱정했지, 미안해", "다음엔 먼저 말할게", "지금부터 너한테 집중할게"],
-    likability: [15, 10, 10],
+    replies: ["걱정했겠다, 내가 늦었어", "다음엔 먼저 연락할게", "무슨 일 있었는지 말할게"],
+    likability: [10, 15, 10],
     emotions: { 부정: 50, 궁금: 25, 적개심: 25 },
   },
   {
@@ -474,7 +504,7 @@ export const RULES: Rule[] = [
     pattern: /누구랑 (있었|갔|만났|먹었)|그 (여자|남자|사람) 누구|다른 (여자|남자)|걔랑|여사친|남사친/,
     signal: '질투 신호',
     intent: '확신을 듣고 싶어',
-    replies: ["내 눈엔 너밖에 없어", "궁금했지? 다 말해 줄게", "신경 쓰이게 해서 미안해"],
+    replies: ["내 눈엔 너밖에 없어", "궁금했지? 다 말해 줄게", "숨기는 거 없어, 물어봐"],
     likability: [15, 10, 10],
     emotions: { 궁금: 40, 부정: 35, 호감: 25 },
   },
@@ -514,7 +544,7 @@ export const RULES: Rule[] = [
     pattern: /집에만|맨날 집|데이트(도|를)? ?안|어디 좀 가/,
     signal: '데이트 요청',
     intent: '같이 나가고 싶어',
-    replies: ["이번 주말에 같이 나가자", "어디 가고 싶어?", "미안, 내가 무심했지"],
+    replies: ["이번 주말에 같이 나가자", "어디 가고 싶어?", "나도 답답했어, 나가자"],
     likability: [15, 10, 10],
     emotions: { 부정: 40, 궁금: 30, 호감: 30 },
   },
@@ -524,7 +554,7 @@ export const RULES: Rule[] = [
     pattern: /바빠|바쁘(지|구나|네|잖아)|시간(이)? ?(안|없)|일이 (그렇게 )?중요/,
     signal: '우선순위 확인',
     intent: '나한테 시간 내 줘',
-    replies: ["미안, 오늘 저녁은 비울게", "너보다 중요한 일 없어", "기다리게 해서 미안해"],
+    replies: ["오늘 저녁은 비울게", "너보다 중요한 일 없어", "기다리게 해서 미안해"],
     likability: [15, 10, 10],
     emotions: { 부정: 50, 비호감: 25, 확신: 25 },
   },
@@ -855,17 +885,21 @@ export const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
   COUPLE: {
     scene: '1년 넘게 사귀어 서로를 잘 아는 연인 사이의 대화(익숙해져서 생긴 무심함, 쌓인 서운함, 확인받고 싶은 마음이 섞여 있지만 평범한 말을 싸움의 신호로 과하게 읽지는 않음)',
     examples: '괜찮지 않음, 아무거나 함정, 정답 있는 질문, 기념일 확인, 애정 확인 요청, 연락 서운함, 질투, 비교로 돌려 말하기, 진지한 대화 신호, 미래 확인 질문, 우선순위 확인, 위로 요청, 사과 검증, 반어법, 애정 표현',
-    tone: '오래 사귄 연인답게 편하고 다정한 반말. 상대가 존댓말을 쓸 때만 존댓말. 변명이나 해결책보다 공감과 인정을 먼저 말하고, 부담스럽거나 느끼하지 않게',
+    tone: '오래 사귄 연인답게 편하고 다정한 반말. 상대가 존댓말을 쓸 때만 존댓말. 변명하지 않고, 상대가 왜 그런 말을 하는지 구체적으로 짚고 행동으로 답한다. 습관처럼 하는 사과는 피하고, 부담스럽거나 느끼하지 않게',
     intentExample: '"서운한데 참는 중", "확신을 듣고 싶어"',
     replyExample: '"내가 무심했지, 미안해" 12자',
     guide: [
       '오래된 연인 사이의 판단 기준:',
       '- 다른 커플·친구의 연인과 비교하는 말, "관심은 있어?", "예전엔 ~했잖아", "요즘 ~만 하네" 같은 말은 칭찬이나 호감이 아니라 서운함입니다. emotions에서 부정을 가장 크게 둡니다.',
-      '- 서운함이 담긴 말에 가장 높은 likability를 줄 답은 (1) 상대 마음을 알아주고 (2) 내 잘못을 인정하거나 구체적인 행동을 약속하는 답입니다. "왜 물어봐", "왜 그래"처럼 되묻거나 변명하는 답은 넣지 않습니다.',
+      '- 화가 났거나 서운한 사람에게 "미안해"만 되풀이하면 성의 없이 들립니다. replies 3개 중 사과("미안", "잘못했어")가 들어간 답은 많아야 1개이고, 무엇이 미안한지 구체적으로 짚을 때만 씁니다. 앞 대화에서 착용자가 이미 사과했다면 다시 사과하지 않습니다.',
+      '- 사과 대신 (1) 상대가 화난 이유를 구체적으로 짚는 말("장난이 지나쳤지", "건성으로 들었네") (2) 지금 바로 할 행동 (3) 상대 얘기를 더 듣겠다는 말("어떤 말이 걸렸어?")을 섞습니다. 가장 높은 likability는 이유를 짚거나 행동을 말하는 답에 줍니다. 이유와 행동은 앞 대화에 실제로 나온 일에서 가져오고, 대화에 없는 일은 지어내지 않습니다.',
+      '- replies 3개를 다 쓴 뒤 "미안"이 들어간 답을 세어 보고, 2개 이상이면 1개만 남기고 나머지는 이유를 짚는 말이나 행동으로 바꿉니다.',
+      '- 착용자의 무심한 태도나 장난 때문에 상대가 화난 상황이면, 농담·애교로 넘기거나 "왜 그래", "왜 물어봐", "예민하네"처럼 되묻고 변명하는 답은 넣지 않습니다.',
       '- 고마움·애정·좋은 소식·같이 하자는 제안처럼 좋은 말은 숨은 뜻을 찾지 말고 그대로 받아 같이 기뻐하는 답을 가장 높게 둡니다.',
       '- "나 뭐 달라진 거 없어?", "나 살쪘지?"처럼 정답이 있는 질문에는 사과가 아니라 알아봐 주는 말이나 칭찬을 가장 높게 둡니다.',
+      '- "미안하면 다야?", "뭐가 미안한데?"는 착용자가 한 사과가 말뿐이라 상대가 더 화난 것입니다. 착용자가 상대에게 사과를 요구하거나 따지는 답("뭐가 미안한지 말해 봐", "그럼 어떻게 할까")은 넣지 않고, 착용자가 무엇을 바꿀지 말하는 답을 가장 높게 둡니다.',
       '- 서운한 사람은 상대입니다. "내가 서운했겠네"처럼 주어를 뒤바꾸지 않습니다.',
-      '- 각 reply는 16자를 넘기지 않습니다. 두 문장을 쉼표로 잇지 말고 한 문장만 씁니다.',
+      '- 각 reply는 공백 포함 14자 이내의 한 문장입니다. 쉼표로 두 문장을 잇지 않습니다. 길어지면 뒤가 잘려 뜻이 사라집니다.',
       '- intent와 replies는 모두 반말로 씁니다("~요"로 끝내지 않습니다).',
     ].join('\n'),
   },
@@ -897,6 +931,30 @@ function buildPrompt(transcript: string, { scene, examples, tone, intentExample,
   ].join('\n')
 }
 
+const SORRY_TAIL = /[,\s]*(정말 |진짜 )?(미안(해요|해|하다)?|잘못했어)[.!~]*$/
+const SORRY_HEAD = /^(정말 |진짜 )?(미안(해요|해|하다)?|잘못했어)[,.!\s]+/
+
+/**
+ * 오래된 연인 모드: 답 3개 중 사과는 하나만 남긴다. "미안해"만 되풀이하면 화난 상대에게 성의 없이 들린다.
+ * 둘째 사과부터는 앞뒤에 붙은 사과 말만 떼고 나머지(이유를 짚는 말)를 남긴다. 떼면 너무 짧아지는 답은 그대로 둔다.
+ */
+export function limitApologies(replies: unknown): unknown {
+  if (!Array.isArray(replies)) return replies
+  let kept = false
+  return replies.map(item => {
+    const isObj = Boolean(item) && typeof item === 'object'
+    const text = isObj ? (item as { text?: unknown }).text : item
+    if (typeof text !== 'string' || !/미안|잘못했어/.test(text)) return item
+    if (!kept) {
+      kept = true
+      return item
+    }
+    const rest = text.replace(SORRY_TAIL, '').replace(SORRY_HEAD, '').trim()
+    if ([...rest].length < 5 || /미안|잘못했어/.test(rest)) return item
+    return isObj ? { ...(item as object), text: rest } : rest
+  })
+}
+
 function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResult | null {
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
@@ -911,10 +969,11 @@ function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResu
     return null
   }
   const weights = obj.emotions && typeof obj.emotions === 'object' ? (obj.emotions as Weights) : {}
+  const rawReplies = obj.replies ?? obj.guides ?? obj.guide
   return {
     signal: clampLine(obj.signal, UNCLEAR[mode].signal),
     intent: clampLine(obj.intent, UNCLEAR[mode].intent),
-    ...buildReplies(obj.replies ?? obj.guides ?? obj.guide, obj.likability, UNCLEAR[mode]),
+    ...buildReplies(mode === 'COUPLE' ? limitApologies(rawReplies) : rawReplies, obj.likability, UNCLEAR[mode]),
     ...quantify(weights),
     source: 'llm',
     contextTurns,
