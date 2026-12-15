@@ -5,7 +5,7 @@
 // - 복귀(시스템 메뉴·백그라운드에서 돌아옴): 대화 중이면 마이크를 되살리고, 꺼져 있었으면 다시 켠다
 import type { Controller, HudView } from './controller'
 import { DEMO_SCRIPTS } from './demo'
-import { APP_MODES, menuView, moveMenu, type AppMode } from './modes'
+import { APP_MODES, menuView, moveMenu, resolveEntry, type AppMode, type Entry } from './modes'
 
 export type FlowInput = 'tap' | 'up' | 'down' | 'double' | 'mic' | 'resume'
 
@@ -32,7 +32,7 @@ export function createAppFlow(deps: FlowDeps) {
   let index = 0
   let root = 0
   let parent: AppMode | undefined
-  let current = { ...APP_MODES[0], demo: false }
+  let current: Entry & { demo: boolean } = { ...resolveEntry(APP_MODES[0]), demo: false }
   const menu = () => menuView(index, parent)
   const show = () => deps.showMenu(menu())
   function upLevel() {
@@ -71,15 +71,13 @@ export function createAppFlow(deps: FlowDeps) {
       show()
       return
     }
-    const choice = parent?.children?.[index]
-    const mode = choice?.mode ?? group.mode
-    const demo = DEMO_SCRIPTS[mode].length > 0 && !!deps.demoEnabled?.()
-    current = { ...group, ...choice, mode, key: group.key + (choice ? '/' + choice.key : '') + (demo ? '-demo' : ''), demo }
+    const entry = resolveEntry(group, parent?.children?.[index])
+    const demo = DEMO_SCRIPTS[entry.mode].length > 0 && !!deps.demoEnabled?.()
+    current = { ...entry, key: entry.key + (demo ? '-demo' : ''), demo }
     screen = 'chat'
     const mine = ++generation
     log(`NUNCHI_SCREEN chat ${current.key}`)
-    // 자기 모드가 있는 항목은 모드 이름이 곧 항목 이름이라 따로 붙이지 않는다
-    deps.controller.enter(mode, demo, choice?.mode ? undefined : choice?.label)
+    deps.controller.enter(entry.mode, demo, entry.variant)
     await micOn()
     if (mine === generation && current.demo) await startDemo(mine)
   }

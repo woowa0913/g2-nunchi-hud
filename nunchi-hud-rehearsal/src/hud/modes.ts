@@ -19,6 +19,32 @@ export interface AppMode extends Choice {
 
 export const APP_MODES: readonly AppMode[] = [work, love, parenting]
 
+/** 메뉴에서 들어가는 항목 하나. 그룹과 그 하위 선택을 합친 결과다 */
+export interface Entry {
+  key: string
+  label: string
+  mode: Mode
+  decode?: ControllerDeps['decode']
+  /** 모드 이름 옆에 붙는 항목 이름. 자기 모드가 있는 항목은 모드 이름이 곧 항목 이름이라 없다 */
+  variant?: string
+}
+
+export function resolveEntry(group: AppMode, choice?: Choice): Entry {
+  return {
+    key: group.key + (choice ? '/' + choice.key : ''),
+    label: choice?.label ?? group.label,
+    mode: choice?.mode ?? group.mode,
+    decode: choice?.decode ?? group.decode,
+    variant: choice && !choice.mode ? choice.label : undefined,
+  }
+}
+
+/** 들어갈 수 있는 모든 항목. 하위 메뉴가 있는 그룹은 하위 항목들로 펼친다 */
+export function entries(): Entry[] {
+  return APP_MODES.flatMap(group =>
+    group.children?.length ? group.children.map(choice => resolveEntry(group, choice)) : [resolveEntry(group)])
+}
+
 export function moveMenu(index: number, delta: number, n = APP_MODES.length): number {
   return ((index + delta) % n + n) % n
 }

@@ -477,7 +477,7 @@ export function turnsToHistory(turns: ContextTurn[]): string[] {
   return turns.map(t => `${WHO[t.who]}: ${t.text}`)
 }
 
-interface PromptProfile {
+export interface PromptProfile {
   /** 어떤 자리의 대화인지 */
   scene: string
   /** signal 이름의 참고 예시 */
@@ -487,7 +487,7 @@ interface PromptProfile {
 }
 
 /** 모드별 LLM 프롬프트 재료. null인 모드는 LLM을 부르지 않고 룰로만 해석한다. */
-const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
+export const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
   WORK: {
     scene: '직장·업무 대화',
     examples: '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음',
@@ -558,6 +558,10 @@ function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResu
 }
 
 const RELAY_URL = 'https://g2-camera-relay.vercel.app/api/nunchi'
+/** 중계 응답 제한 시간. 서버 첫 호출(콜드 스타트)과 모델 응답을 합친 시간을 덮는다 */
+export const RELAY_TIMEOUT_MS = 9000
+/** 개발 게이트웨이 응답 제한 시간. .env의 LLM_TIMEOUT_MS가 비어 있을 때의 값 */
+export const GATEWAY_TIMEOUT_MS = 4000
 
 /** 중계 서버 호출. 서버가 모델 JSON을 { result }로 그대로 돌려준다 */
 async function decodeByRelay(transcript: string, mode: Mode, opts: DecodeOptions, doFetch: typeof fetch, signal: AbortSignal): Promise<NuanceResult | null> {
@@ -585,38 +589,46 @@ async function decodeByLlm(transcript: string, mode: Mode, profile: PromptProfil
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1500)
   try {
     if (opts.apiFormat === 'relay') return await decodeByRelay(transcript, mode, opts, doFetch, controller.signal)
-    const res = await doFetch(opts.apiUrl ?? DEFAULT_API_URL, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: openai
-        ? { 'content-type': 'application/json', ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) }
-        : {
-            'content-type': 'application/json',
-            'x-api-key': opts.apiKey ?? '',
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-          },
-      body: JSON.stringify({
-        model: opts.model ?? DEFAULT_MODEL,
-        // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
-        ...(openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }),
-        messages: [{ role: 'user', content: buildPrompt(transcript, profile, history, opts.hint ?? null, opts.gapMs ?? null) }],
-      }),
-    })
-    if (!res.ok) return null
-    const data = (await res.json()) as {
-      content?: Array<{ type?: string; text?: string }>
-      choices?: Array<{ message?: { content?: string } }>
-    }
-    const text = openai
-      ? (data.choices?.[0]?.message?.content ?? '')
-      : (data.content ?? []).map(b => b.text ?? '').join('')
+    // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
+    const sampling = openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }
+    const prompt = buildPrompt(transcript, profile, history, opts.hint ?? null, opts.gapMs ?? null)
+    const text = await completeText(prompt, opts, sampling, doFetch, controller.signal)
     return parseLlmJson(text, mode, history.length)
   } catch {
     return null
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** 프롬프트 하나를 모델에 보내고 답 글을 돌려준다. HTTP 오류면 던진다. sampling은 요청 본문에 그대로 얹는다 */
+export async function completeText(
+  prompt: string,
+  opts: Pick<DecodeOptions, 'apiFormat' | 'apiKey' | 'apiUrl' | 'model'>,
+  sampling: Record<string, unknown>,
+  doFetch: typeof fetch,
+  signal: AbortSignal,
+): Promise<string> {
+  const openai = opts.apiFormat === 'openai'
+  const res = await doFetch(opts.apiUrl ?? DEFAULT_API_URL, {
+    method: 'POST',
+    signal,
+    headers: openai
+      ? { 'content-type': 'application/json', ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) }
+      : {
+          'content-type': 'application/json',
+          'x-api-key': opts.apiKey ?? '',
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+    body: JSON.stringify({ model: opts.model ?? DEFAULT_MODEL, ...sampling, messages: [{ role: 'user', content: prompt }] }),
+  })
+  if (!res.ok) throw new Error(`LLM 응답 HTTP ${res.status}`)
+  const data = (await res.json()) as {
+    content?: Array<{ type?: string; text?: string }>
+    choices?: Array<{ message?: { content?: string } }>
+  }
+  return openai ? (data.choices?.[0]?.message?.content ?? '') : (data.content ?? []).map(b => b.text ?? '').join('')
 }
 
 /**

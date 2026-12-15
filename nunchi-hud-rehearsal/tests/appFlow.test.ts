@@ -95,6 +95,7 @@ describe('대화 화면', () => {
     await flow.handle('down')
     await flow.handle('tap')
     expect(flow.mode.key).toBe('work/listen')
+    expect(modeTag(controller.state)).toBe('[회사 · 경청 모드]')
     await flow.handle('up')
     await flow.handle('down')
     expect(controller.state.mode).toBe('WORK')
