@@ -38,6 +38,9 @@ function voiceModel(): Plugin {
 // AI 해석을 받고(키는 서버에만), 없거나 실패하면 룰 폴백으로 동작한다.
 export default defineConfig(({ mode, command }) => {
   const isBuild = command === 'build'
+  // 가벼운 배포판(Even Hub 업로드용): 폰 안 Whisper(모델 60MB·wasm)를 빼고 클라우드 받아쓰기만 쓴다.
+  // 개발 서버·시뮬레이터는 그대로 Whisper를 둔다. public/에는 음성 모델만 있어 통째로 뺀다.
+  const lite = process.env.NUNCHI_LITE === '1'
   const fileEnv = loadEnv(mode, process.cwd(), '')
   const env = isBuild ? {} as Record<string, string> : fileEnv
   // 실기기 AI·받아쓰기: 눈치코치 중계(g2-nunchi-coach) 접근 코드(비공개 베타 코드, OpenAI·ElevenLabs 키 아님)는 빌드에도 굽는다.
@@ -52,7 +55,7 @@ export default defineConfig(({ mode, command }) => {
   }
   const target = enabled ? new URL(apiUrl) : null
   return {
-    plugins: [voiceModel(), conversationCaptures({ directory: fileURLToPath(new URL('../captures', import.meta.url)), environment: fileEnv, fetchImpl: fetch })],
+    plugins: [...(lite ? [] : [voiceModel()]), conversationCaptures({ directory: fileURLToPath(new URL('../captures', import.meta.url)), environment: fileEnv, fetchImpl: fetch })],
     server: {
       // AI 프록시가 켜져 있으면 이 PC에서만 접속을 받는다. 같은 와이파이의 다른 기기가 /llm을 통해 키를 빌려 쓰지 못하게 한다.
       host: enabled ? 'localhost' : true,
@@ -78,5 +81,11 @@ export default defineConfig(({ mode, command }) => {
         : {}),
     },
     build: { target: 'esnext' },
+    ...(lite
+      ? {
+          publicDir: false as const,
+          resolve: { alias: [{ find: /^\.\/localWhisper$/, replacement: fileURLToPath(new URL('./src/asr/noWhisper.ts', import.meta.url)) }] },
+        }
+      : {}),
   }
 })

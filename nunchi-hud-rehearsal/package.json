@@ -10,6 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "pack": "npm run build && evenhub pack app.json dist -o nunchi-hud.ehpk --sdk-ver 0.0.16",
+    "build:lite": "tsc --noEmit && NUNCHI_LITE=1 vite build",
+    "pack:lite": "npm run build:lite && evenhub pack app.json dist -o nunchi-hud-lite.ehpk --sdk-ver 0.0.16",
     "simulate": "evenhub-simulator http://localhost:5173",
     "test": "vitest run",
     "e2e": "tsx scripts/e2e-verify.ts",

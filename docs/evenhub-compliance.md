@@ -67,7 +67,7 @@
 | 폰 잠금 상태에서 안경+링만으로 핵심 흐름 | 고침(코드) — 마이크를 폰 버튼 없이 안경 길게 누르기/메뉴로 켬. 실제 5분 잠금 시험은 베타 빌드로만 가능 → 미확인 | src/glasses/input.ts | /docs/test/beta-testing |
 | 개인정보처리방침이 모든 권한을 다룸 | 오너 — 초안 작성(store/privacy-policy.md), 게시·포털 등록은 오너 | store/privacy-policy.md | /docs/ship/app-submission |
 | 의료·금융 조언 등 금지 콘텐츠 | 통과 — 진단·조종 화법은 PRD 비목표 | docs/PRD-제품화.md | /docs/ship/app-submission |
-| 패키지 실용 상한 약 10MB | 미통과 — 57.8MB(Whisper 모델 57MB + WASM 4.7MB) → 오너 결정(아래) | dist/voice | /docs/reference/faq |
+| 패키지 실용 상한 약 10MB | 통과(가벼운 판) — `npm run pack:lite`로 Whisper 모델·WASM을 빼 약 0.2MB. 오너 결정 2026-12-15(아래 7절) | vite.config.ts NUNCHI_LITE | /docs/reference/faq |
 
 ## 6. 실기기 받아쓰기 실패(오너 보고, a545743)에 대한 조치
 
@@ -82,9 +82,10 @@
   - `안경O` 마이크 열림(X=실패, ..=여는 중) → `소리` 받은 PCM 양/지금 소리 크기(RMS) → `말` 잘린 말 덩어리 수 → `모델` 로드 결과·걸린 시간(로딩 중이면 `12s..`) → `글` 받아쓴 횟수/빈 결과
   - 실패하면 `X 원인 문장`. 폰 화면에는 1~5단계와 원문 오류를 함께 표시
 
-## 7. 오너 결정 필요
+## 7. 오너 결정
 
-- 패키지 58MB(실용 상한 약 10MB)
+- **2026-12-15 결정: 스토어 업로드는 Whisper를 뺀 가벼운 판(`npm run pack:lite`).** 받아쓰기는 ElevenLabs(실시간 → 중계 일괄)만 쓰고, 둘 다 실패하면 안경에 다시 말해 달라는 안내를 띄운다. Whisper는 개발 서버·시뮬레이터 경로에만 남긴다. 58MB 판은 CLI 업로드가 30초 제한에 걸려 세 번 실패했다.
+- (이전 검토) 패키지 58MB(실용 상한 약 10MB)
   - A. 지금대로(base Q5_1 57MB): 인식률 최상, BLE 설치 느림·실패 위험
   - B. tiny Q5_1(약 31MB)로 교체: 크기 절반, 한국어 인식률 하락
   - C. 모델을 첫 실행 때 내려받기(`network` 권한 + 우리 서버 화이트리스트, 캐시): 패키지 약 5MB, 첫 실행에 네트워크 필요·권한·개인정보 문구 추가
