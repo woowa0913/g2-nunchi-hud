@@ -27,7 +27,8 @@ it('does not make up a wearer from silence, missing or mixed tags',()=>{
   expect(r.recent()).toBeUndefined()
 })
 
-import {createController} from '../src/hud/controller'
+import {createController,type ControllerDeps} from '../src/hud/controller'
+import type {SpeakerDecision} from '../src/hud/speaker'
 import {conversation} from '../src/hud/conversation'
 import {decodeByRule} from '../src/services/nuanceEngine'
 
@@ -65,4 +66,54 @@ it('keeps choices when the wearer starts speaking before the old reply arrives',
   await c.submit('미확정',{...meta,glassesRole:undefined,transcriptOnly:true})
   expect(c.state.result).toBe(first)
   expect(calls).toBe(2)
+})
+
+const tagged=(glassesRole:'me'|'other')=>({dbfs:-30,peakDbfs:-20,gapMs:null,glassesRole})
+function talk(decode:ControllerDeps['decode']) {
+  const decisions:SpeakerDecision[]=[]
+  const c=createController({render:()=>{},decode,onSpeaker:d=>decisions.push(d)})
+  c.enter('WORK',false)
+  return {c,last:()=>decisions.at(-1)}
+}
+
+it('marks the reply the wearer reads aloud, also when the caption is transcript only',async()=>{
+  for(const over of [{},{transcriptOnly:true}]) {
+    const {c,last}=talk(async(t,mode)=>decodeByRule(t,mode))
+    await c.submit('한번 생각해 볼게요',tagged('other'))
+    const reply=c.state.result!.replies[1]
+    c.hear(reply.slice(0,3),'me')
+    await c.submit(reply,{...tagged('me'),...over})
+    expect(last()).toEqual({speaker:'me',by:'reply',replyIndex:1})
+    expect(c.state.selected).toBe(1)
+    await c.submit('저는 전혀 다른 얘기를 해요',{...tagged('me'),...over})
+    expect(last()).toEqual({speaker:'me',by:'glasses'})
+  }
+})
+
+it('marks a quick reply read after the refined answer replaced it, until a new conversation starts',async()=>{
+  const replies=(...items:string[])=>({...decodeByRule('한번 생각해 볼게요','WORK'),replies:items,suggestion:undefined})
+  const quick=replies('지금 바로 확인할게요','언제까지 필요하세요','먼저 초안 드릴게요')
+  const {c,last}=talk(async(_t,_m,_c,extra)=>{
+    extra!.onEarly!(quick)
+    return replies('어떤 점이 걸리세요','자료를 보완하겠습니다','다음 주에 다시 볼까요')
+  })
+  await c.submit('한번 생각해 볼게요',tagged('other'))
+  c.hear('언제까지','me')
+  await c.submit('언제까지 필요하세요',tagged('me'))
+  expect(last()).toEqual({speaker:'me',by:'reply',replyIndex:1,quick:true})
+  expect(c.state.result).toBe(quick)
+  await c.submit('한번 생각해 볼게요',tagged('other'))
+  c.newConversation()
+  await c.submit('언제까지 필요하세요',tagged('me'))
+  expect(last()).toEqual({speaker:'me',by:'glasses'})
+})
+
+it('does not mark a reply the other person repeats or an untagged caption matches',async()=>{
+  const {c,last}=talk(async(t,mode)=>decodeByRule(t,mode))
+  await c.submit('한번 생각해 볼게요',tagged('other'))
+  await c.submit(c.state.result!.replies[0],tagged('other'))
+  expect(last()).toEqual({speaker:'other',by:'glasses'})
+  expect(c.state.selected).toBe(-1)
+  await c.submit(c.state.result!.replies[0],{...tagged('me'),glassesRole:undefined,transcriptOnly:true})
+  expect(c.state).toMatchObject({heardWho:'unsure',selected:-1})
 })

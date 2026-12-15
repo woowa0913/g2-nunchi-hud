@@ -257,8 +257,13 @@ export function createController(deps: ControllerDeps) {
   /** 뒤에 온 말이 상대 말인지 아직 몰라 띄우지 않은 답 */
   let held: Answer | null = null
   function clearAnswers() {
-    droppedUpTo = ++seq // 진행 중인 해석 결과는 버린다
-    answered = quick = held = null
+    dropPending()
+    quick = null
+  }
+  /** 진행 중인 해석만 버린다. 착용자가 읽고 있을 수 있는 빠른 답은 남긴다 */
+  function dropPending() {
+    droppedUpTo = ++seq
+    answered = held = null
   }
   let noticeTimer: unknown = null
   /** 회사 모드 코치(상대·자리·답변 유형). 다른 모드는 null이라 예전과 같다 */
@@ -407,7 +412,7 @@ export function createController(deps: ControllerDeps) {
     /** 말하는 도중의 글자를 대화 줄에만 바로 보여 준다. 디코딩은 문장이 확정되면 한다. */
     hear(text: string, who?: Speaker) {
       if (who === 'me') {
-        clearAnswers()
+        dropPending()
         state.analyzing = false
       }
       state.liveWho = who
@@ -425,8 +430,9 @@ export function createController(deps: ControllerDeps) {
       clearNotice()
       state.live = ''
       const sdk = meta?.glassesRole
-      if (sdk || meta?.transcriptOnly) clearAnswers()
-      const replyMatch = sdk || meta?.transcriptOnly ? null : matchShown(trimmed)
+      if (sdk || meta?.transcriptOnly) dropPending()
+      // 안경이 상대 말로 가렸거나 화자를 모른 채 받아쓰기만 한 글은 추천과 비슷해도 읽은 것으로 보지 않는다
+      const replyMatch = sdk === 'me' || (!sdk && !meta?.transcriptOnly) ? matchShown(trimmed) : null
       const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
       const level = sdk ?? (replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB))
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
