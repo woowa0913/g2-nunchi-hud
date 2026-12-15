@@ -30,9 +30,12 @@ export interface StoredConversation extends CaptureHeader {
   turns: StoredTurn[]
 }
 
-/** 같은 문장·채점·확인은 다시 적힐 수 있으므로 마지막 줄이 이긴다 */
 export function parseConversation(jsonl: string): StoredConversation {
-  const records = jsonl.split('\n').filter(Boolean).map(line => JSON.parse(line) as StoredRecord)
+  return buildConversation(jsonl.split('\n').filter(Boolean).map(line => JSON.parse(line) as StoredRecord))
+}
+
+/** 같은 문장·채점·확인은 다시 적힐 수 있으므로 마지막 줄이 이긴다 */
+export function buildConversation(records: StoredRecord[]): StoredConversation {
   const start = records.find(record => record.type === 'start')
   if (!start) throw new Error('기록의 첫 줄(start)이 없어요')
   const turns = new Map<number, StoredTurn>()

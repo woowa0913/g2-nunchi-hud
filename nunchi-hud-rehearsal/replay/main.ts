@@ -1,9 +1,11 @@
 // 이 맥에 저장한 대화를 문장 순서대로, 그때 안경에 뜬 것과 함께 보여 주고, 심판에게 채점시키고, 지적을 사람이 확인한다.
 import type { Criterion } from '../scripts/evaluation/judge'
-import { CAPTURE_PATH, type CapturedAnswer, type CapturedTurn } from '../src/capture/format'
+import { type CapturedAnswer, type CapturedTurn } from '../src/capture/format'
 import { SPEAKER_LABEL } from '../src/hud/speaker'
 import { MODE_LABEL, PROMPT_PROFILE } from '../src/services/nuanceEngine'
 import { failedCriteria, lastShownAnswer, unjudgedTurns, type StoredConversation, type StoredTurn } from './conversation'
+import { createSampleSource } from './sampleSource'
+import { savedConversations } from './source'
 import { findings, repliesOf, summarize, usedReplies, type Finding } from './summary'
 
 const JUDGE_CONCURRENCY = 4
@@ -17,6 +19,9 @@ const FINDING_LABEL: Record<Criterion, string> = {
   polite: '추천이 무례함',
 }
 
+const isSample = new URLSearchParams(location.search).has('sample')
+const source = isSample ? createSampleSource(new Date()) : savedConversations
+
 const list = document.querySelector<HTMLElement>('#conversations')!
 const main = document.querySelector<HTMLElement>('#conversation')!
 
@@ -26,20 +31,22 @@ let view: string | 'findings' = ''
 let judging: { id: string; done: number; total: number } | null = null
 
 async function load() {
-  const response = await fetch(CAPTURE_PATH)
-  if (!response.ok) {
+  try {
+    conversations = await source.list()
+  } catch (error) {
     list.replaceChildren()
-    main.replaceChildren(element('p', 'warn', await response.text()))
+    main.replaceChildren(element('p', 'warn', messageOf(error)))
     return
   }
-  conversations = await response.json()
   show()
 }
 
 function show() {
   if (!conversations.length) {
     list.replaceChildren()
-    main.replaceChildren(element('p', 'dim', '아직 기록이 없어요. 폰 화면에서 "이 대화를 평가용으로 기록"을 켜고 대화를 시작해 주세요.'))
+    const sampleLink = element('a', '', '예시 데이터로 먼저 보기')
+    sampleLink.href = '?sample'
+    main.replaceChildren(element('p', 'dim', '아직 기록이 없어요. 폰 화면에서 "이 대화를 평가용으로 기록"을 켜고 대화를 시작해 주세요.'), ...(isSample ? [] : [sampleLink]))
     return
   }
   const selected = conversations.find(({ id }) => id === view) ?? conversations[0]
@@ -74,8 +81,7 @@ function heading(conversation: StoredConversation) {
   const remove = element('button', '', '기록 지우기')
   remove.addEventListener('click', async () => {
     if (!confirm('이 대화 기록과 채점을 지울까요? 되돌릴 수 없어요.')) return
-    const response = await fetch(`${CAPTURE_PATH}/${conversation.id}`, { method: 'DELETE' })
-    if (!response.ok) alert(await response.text())
+    await source.remove(conversation.id).catch(error => alert(messageOf(error)))
     await load()
   })
   const actions = element('div', 'actions')
@@ -96,24 +102,27 @@ function judgeButton(conversation: StoredConversation) {
   return button
 }
 
-/** 실제 대화 글자가 밖으로 나가므로 어디로 무엇을 보내는지 매번 알리고 시작한다 */
+/** 실제 대화 글자가 밖으로 나갈 수 있으므로 매번 알리고 시작한다 */
 async function judgeAll(conversation: StoredConversation) {
-  const destination = await fetch(`${CAPTURE_PATH}/judge`)
-  if (!destination.ok) return alert(await destination.text())
-  const { host, model } = await destination.json() as { host: string; model: string }
   const waiting = unjudgedTurns(conversation)
-  if (judging || !confirm(`이 대화의 ${waiting.length}문장을 ${host}의 ${model}에 보내 눈치 점수를 매길까요?\n\n상대가 한 말과 앞 대화, 안경에 뜬 해석·추천이 글자 그대로 나갑니다.`)) return
+  let notice: string
+  try {
+    notice = await source.judgeNotice(waiting.length)
+  } catch (error) {
+    return alert(messageOf(error))
+  }
+  if (judging || !confirm(notice)) return
   const progress = judging = { id: conversation.id, done: 0, total: waiting.length }
   show()
   let failure = ''
   for (let i = 0; i < waiting.length && !failure; i += JUDGE_CONCURRENCY) {
     await Promise.all(waiting.slice(i, i + JUDGE_CONCURRENCY).map(async ({ index }) => {
       try {
-        await post(`${conversation.id}/judgments`, { index })
+        await source.judge(conversation.id, index)
         progress.done++
         show()
       } catch (error) {
-        failure = error instanceof Error ? error.message : String(error)
+        failure = messageOf(error)
       }
     }))
   }
@@ -201,11 +210,7 @@ function findingItem({ conversation, turn, criterion, right }: Finding) {
     const button = element('button', '', label)
     button.setAttribute('aria-pressed', String(right === value))
     button.addEventListener('click', async () => {
-      try {
-        await post(`${conversation.id}/reviews`, { index: turn.index, criterion, right: value })
-      } catch (error) {
-        alert(error instanceof Error ? error.message : error)
-      }
+      await source.review(conversation.id, turn.index, { criterion, right: value }).catch(error => alert(messageOf(error)))
       await load()
     })
     choices.append(button)
@@ -222,9 +227,8 @@ function findingItem({ conversation, turn, criterion, right }: Finding) {
   return item
 }
 
-async function post(path: string, body: unknown) {
-  const response = await fetch(`${CAPTURE_PATH}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  if (!response.ok) throw new Error(await response.text())
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 function about({ heardMs, decision, dbfs, gapMs }: CapturedTurn): string {
@@ -261,4 +265,6 @@ function element<Name extends keyof HTMLElementTagNameMap>(name: Name, className
   return created
 }
 
+document.querySelector<HTMLElement>('#sample-note')!.hidden = !isSample
+document.querySelector<HTMLElement>('#saved-note')!.hidden = isSample
 await load()

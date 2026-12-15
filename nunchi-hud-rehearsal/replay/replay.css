@@ -1,6 +1,8 @@
 :root { color-scheme: dark; --line: #3e3e3e; --dim: #a7a7a7; --glasses: #3cfa44; --warn: #ffb020; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #232323; color: #e5e5e5; font: 16px/1.5 -apple-system, 'Apple SD Gothic Neo', system-ui, sans-serif; }
+a { color: inherit; }
+#sample-note { position: sticky; top: 0; z-index: 1; margin: 0; padding: 10px 24px; background: var(--warn); color: #232323; font-size: 14px; }
 header { padding: 20px 24px; border-bottom: 1px solid var(--line); }
 h1 { margin: 0; font-size: 20px; }
 header p, .dim { margin: 4px 0 0; color: var(--dim); font-size: 14px; }
@@ -36,4 +38,9 @@ h3 { margin: 0; font-size: 16px; }
 .finding { padding: 20px 0; border-top: 1px solid var(--line); }
 .finding .said { margin-top: 8px; }
 .finding .choices { margin-top: 12px; }
-@media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  nav { display: flex; gap: 8px; overflow-x: auto; }
+  nav button { flex: none; width: auto; }
+  .heading { flex-direction: column; }
+}
