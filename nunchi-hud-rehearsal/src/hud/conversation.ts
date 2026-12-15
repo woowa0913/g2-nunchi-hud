@@ -7,6 +7,8 @@ export type Suggestion =
 
 export interface Conversation {
   align?: 'split' | 'left'
+  /** 'chat': 여러 줄 대화 기록(회사 모드). 없으면 최근 두 줄 */
+  layout?: 'chat'
   mode: Mode
   title: string
   status: string
@@ -34,7 +36,9 @@ export function pages(s?: Suggestion) {
 }
 
 export function conversation(state: HudState, status: string, page: number): Conversation {
-  const turns = state.history.slice(-2)
+  // 회사는 화면에 들어가는 만큼(최대 6턴) 대화 기록을 쌓고, 다른 모드는 최근 두 줄
+  const chat = state.mode === 'WORK'
+  const turns = state.history.slice(chat ? -6 : -2)
   if (!turns.length && state.utterance) turns.push({ who: 'other', text: state.utterance })
   if (state.live && state.live !== '(듣는 중…)') turns.push({ who: 'unsure', text: state.live })
   const suggestion = suggestionOf(state.result)
@@ -43,9 +47,10 @@ export function conversation(state: HudState, status: string, page: number): Con
   return {
     mode: state.mode,
     title: [MODE_LABEL[state.mode], state.variant, state.demo && '데모'].filter(Boolean).join('  ·  '),
-    status: aiNote || status, turns: turns.slice(-2), suggestion, selected: state.selected,
+    status: aiNote || status, turns: chat ? turns : turns.slice(-2), suggestion, selected: state.selected,
     page: Math.max(0, Math.min(page, pages(suggestion) - 1)),
     ...(state.badge ? { badge: state.badge } : {}),
+    ...(chat ? { layout: 'chat' as const } : {}),
   }
 }
 

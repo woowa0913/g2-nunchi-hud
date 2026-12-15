@@ -1,4 +1,5 @@
 import { PAGE_SIZE, pages, type Conversation } from '../hud/conversation'
+import { drawChat } from './chatCanvas'
 
 export function drawConversation(g: CanvasRenderingContext2D, data: Conversation, ink: (level: number) => string) {
   function type(size: number, weight = 500) {
@@ -58,7 +59,8 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
     g.fillText(label, x, 31)
   }
 
-  data.turns.forEach(({ who, text }, i) => {
+  if (data.layout === 'chat') drawChat(g, data.turns, ink, wrapAdvice)
+  else data.turns.forEach(({ who, text }, i) => {
     const y = (data.turns.length === 1 ? 95 : 75) + i * 40
     type(20)
     const line = fit(text, who === 'me' ? 540 : 516, true)
@@ -97,11 +99,14 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
   const s = data.suggestion
   if (!s) return
   g.fillStyle = ink(52)
-  g.fillRect(10, 139, 556, 1)
+  // 회사 대화 기록 화면은 대화 줄을 하나 더 두려고 추천 영역을 조금 내리고 줄 간격을 좁힌다
+  const chat = data.layout === 'chat'
+  const head = chat ? 10 : 0
+  g.fillRect(10, 139 + (chat ? 11 : 0), 556, 1)
   type(17, 500)
   g.fillStyle = ink(150)
   const summary = s.kind === 'choices' && s.reasons?.some(r => r.trim()) ? '' : s.reason
-  if (summary) g.fillText(fit(summary, pages(s) > 1 ? 474 : 538), 18, 166)
+  if (summary) g.fillText(fit(summary, pages(s) > 1 ? 474 : 538), 18, 166 + head)
   if (s.kind === 'message') {
     type(23, 650)
     const long = s.text.includes('\n') || g.measureText(s.text).width > 534
@@ -110,7 +115,7 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
     const limit = s.reason ? 3 : 4
     const visible = rows.slice(0, limit)
     if (rows.length > limit) visible[limit - 1] = fit(visible[limit - 1] + '…', 534)
-    const center = s.reason ? 234 : 221
+    const center = (s.reason ? 234 : 221) + (chat ? 8 : 0)
     const gap = 32
     g.fillStyle = ink(long ? 215 : 248)
     visible.forEach((row, i) => {
@@ -118,15 +123,15 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
     })
     return
   }
-  if (pages(s) > 1) g.fillText((data.page + 1) + ' / ' + pages(s), 505, 166)
+  if (pages(s) > 1) g.fillText((data.page + 1) + ' / ' + pages(s), 505, 166 + head)
   const start = data.page * PAGE_SIZE
   const items = s.items.slice(start, start + PAGE_SIZE)
   items.forEach((item, i) => {
     const n = start + i
     const picked = data.selected === n
     const active = (data.selected ?? -1) >= 0 ? picked : s.preferred === n
-    const gap = summary ? 36 : 43
-    const y = (summary ? 235 : 221) + (i - (items.length - 1) / 2) * gap
+    const gap = chat ? (summary ? 33 : 37) : summary ? 36 : 43
+    const y = (summary ? 235 : 221) + (chat ? (summary ? 8 : 5) : 0) + (i - (items.length - 1) / 2) * gap
     type(17, 600)
     g.fillStyle = ink(active ? 235 : 130)
     g.fillText(picked ? '✓' : String(n + 1), 19, y)

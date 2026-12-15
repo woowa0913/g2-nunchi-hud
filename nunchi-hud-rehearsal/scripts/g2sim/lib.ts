@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const API = process.env.G2SIM_API ?? 'http://127.0.0.1:47820'
+// G2SIM_RAW=1: 제어 서버 없이 공식 시뮬레이터(--automation-port)에 바로 붙는다. 다른 작업자의 시뮬레이터를 건드리지 않고 따로 띄울 때 쓴다
+export const RAW = !!process.env.G2SIM_RAW
 export const AUDIO_INPUT = 'coreaudio:BlackHole2ch_UID'
 const BLACKHOLE_INDEX = process.env.BLACKHOLE_INDEX ?? '1' // ffmpeg -f lavfi -i sine -f audiotoolbox -list_devices true - 의 번호
 export const VOICE = process.env.VOICE ?? 'Yuna (Premium)'
@@ -60,7 +62,7 @@ export type Render = Record<string, string> & { source?: string; ruleId?: string
 export const render = (e: Entry) => JSON.parse(e.message.replace(/^NUNCHI_RENDER /, '')) as Render
 export const renders = (sinceId: number) => entries.filter(e => e.id > sinceId && e.message.startsWith('NUNCHI_RENDER ')).map(render)
 export const input = (action: string) => api('/api/input', { action })
-export const phone = (cmd: Record<string, unknown>) => api('/api/phone', cmd)
+export const phone = (cmd: Record<string, unknown>) => (RAW ? Promise.resolve() : api('/api/phone', cmd))
 export const pickMic = (value: 'mac' | 'glasses' | 'phone') => phone({ type: 'click', selector: `input[name="mic-source"][value="${value}"]` })
 
 /** 시뮬레이터가 연달은 입력을 가끔 놓친다. 앱이 받았다는 줄이 안 보이면 두 번까지 다시 보낸다. 다시 보낸 횟수를 돌려준다 */
@@ -80,7 +82,7 @@ export async function inputUntil(action: string, seenRe: RegExp, tries = 3): Pro
 
 export async function shot(dir: string, name: string) {
   for (const which of ['glasses', 'webview'] as const) {
-    const buf = Buffer.from(await api<ArrayBuffer>(`/api/screen/${which}`))
+    const buf = Buffer.from(await api<ArrayBuffer>(RAW ? `/api/screenshot/${which}` : `/api/screen/${which}`))
     writeFileSync(join(dir, `${name}-${which === 'webview' ? 'phone' : 'glasses'}.png`), buf)
   }
 }
