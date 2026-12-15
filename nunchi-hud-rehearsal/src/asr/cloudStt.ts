@@ -49,13 +49,15 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
   let ws: WebSocket | null = null
   let open = false
   let outbox: string[] = [] // 연결되기 전 소리
-  let pending: Pending[] = []
+  const pending: Pending[] = []
   let token: SttToken | null = null
   let tokenReq: Promise<SttToken | null> | null = null
   let downUntil = 0
   let lastPath: CloudStt['lastPath'] = null
   let inSegment = false
   let connecting = false
+  let attempt = 0 // close() 뒤에 온 토큰으로 연결을 열지 않으려고 센다
+  let stalled = false // 바로 앞 확정이 시간 초과였는가
 
   function fetchToken(): Promise<SttToken | null> {
     if (token && now() - token.at < TOKEN_TTL_MS) return Promise.resolve(token)
@@ -95,7 +97,10 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
   async function connect() {
     if (ws || connecting || now() < downUntil) return
     connecting = true
-    const t = await fetchToken().finally(() => (connecting = false))
+    const mine = ++attempt
+    const t = await fetchToken()
+    if (mine !== attempt) return
+    connecting = false
     if (!t || ws || now() < downUntil) {
       if (!ws) outbox = []
       return
@@ -116,6 +121,7 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
       for (const m of outbox.splice(0)) socket.send(m)
     }
     socket.onmessage = ev => {
+      if (ws !== socket) return // 버린 연결의 늦은 글자가 새 연결의 문장에 붙지 않게
       let m: { message_type?: string; text?: string; error?: string }
       try {
         m = JSON.parse(String(ev.data))
@@ -126,6 +132,7 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
       if (type === 'partial_transcript') {
         if (inSegment && m.text) api.onPartial(m.text)
       } else if (type === 'committed_transcript') {
+        stalled = false
         const p = pending.shift()
         if (p) {
           clearTimeout(p.timer)
@@ -158,17 +165,27 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
     else if (ws || connecting) outbox.push(msg) // 토큰 받는 중·연결 중이면 모아 둔다
   }
 
+  /** 확정이 늦으면 그 글자가 다음 문장에 붙을 수 있으므로 연결째 버린다. 다음 말에 새로 열고, 거듭되면 잠시 일괄만 쓴다 */
+  function replaceStalled() {
+    console.warn('[stt] 실시간 확정 시간 초과')
+    if (stalled) markDown()
+    stalled = !stalled
+    const s = ws
+    if (!s) return
+    drop(s)
+    s.close()
+  }
+
   function commit(keep: boolean): Promise<string | null> {
-    if (!ws) return Promise.resolve(null)
+    if (!ws) {
+      outbox = [] // 이 문장은 일괄로 간다. 모아 둔 소리가 다음 문장에 섞이지 않게
+      return Promise.resolve(null)
+    }
     return new Promise(resolve => {
       const p: Pending = {
         keep,
         resolve,
-        timer: setTimeout(() => {
-          pending = pending.filter(x => x !== p)
-          console.warn('[stt] 실시간 확정 시간 초과')
-          resolve(null)
-        }, COMMIT_WAIT_MS),
+        timer: setTimeout(replaceStalled, COMMIT_WAIT_MS),
       }
       pending.push(p)
       send(SILENCE_100MS, true)
@@ -208,6 +225,10 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
       return lastPath
     },
     close() {
+      attempt++
+      connecting = false
+      inSegment = false
+      outbox = []
       const s = ws
       if (s) {
         drop(s)
