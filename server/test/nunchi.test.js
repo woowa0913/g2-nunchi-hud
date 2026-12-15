@@ -104,3 +104,14 @@ test('two stages: fast uses the small model and short prompt, full retries when 
   await nunchiRoute(store, { mode: 'WORK', transcript: 'x', stage: 'fast', model: 'gpt-4o' })
   assert.strictEqual(sent[0].model, config.nunchi.fastModel)
 })
+
+test('parenting mode: child is the other side, parent replies with empathy first', () => {
+  const { buildPrompt, buildFastPrompt, readInput } = require('../lib/nunchi')
+  const input = readInput({ mode: 'PARENT', transcript: '싫어! 더 놀고 싶어.' })
+  assert.strictEqual(input.mode, 'PARENT')
+  assert.match(buildPrompt(input), /상대는 아이, 안경 착용자는 부모/)
+  assert.match(buildPrompt(input), /아이 마음이 열리는 정도/)
+  assert.match(buildFastPrompt(input), /공감 먼저/)
+  assert.match(buildPrompt(input), /"why"/)
+  assert.throws(() => readInput({ mode: 'NOPE', transcript: 'x' }))
+})

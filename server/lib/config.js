@@ -27,8 +27,10 @@ const config = {
     // gpt-5 계열을 고를 때 생각 깊이. 'none'이 가장 빠르다(모델이 지원하지 않으면 'minimal')
     reasoningEffort: env.NUNCHI_REASONING_EFFORT || 'none',
     timeoutMs: 12000,
-    perMinute: num(env.NUNCHI_LIMIT_PER_MINUTE, 40),
-    perDay: num(env.NUNCHI_LIMIT_PER_DAY, 800),
+    // 한 사람이 5초에 한 문장이면 분당 24회(2단계). 베타 몇 명이 동시에 써도 막히지 않게 분당 120.
+    // 하루 1500회 최악 약 $3(gpt-4.1 full + gpt-5.4-mini fast)
+    perMinute: num(env.NUNCHI_LIMIT_PER_MINUTE, 120),
+    perDay: num(env.NUNCHI_LIMIT_PER_DAY, 1500),
     maxBodyChars: 8 * 1024,
     // 모델 실측: 미리보기 배포에서만 요청이 모델을 고를 수 있다(허용 목록 안). 운영은 항상 위 설정값
     allowModelOverride: env.VERCEL_ENV === 'preview' || env.NUNCHI_ALLOW_MODEL_OVERRIDE === '1',
@@ -36,6 +38,13 @@ const config = {
   },
   // 받아쓰기(ElevenLabs Scribe). 키가 없으면 /api/nunchi-stt*가 503 → 앱은 폰 안 Whisper로 받아쓴다.
   // 실시간(토큰)은 말할 때만 소리를 보내므로 1시간 대화에 토큰 몇 개면 된다. 일괄 경로는 실시간이 막힌 기기용 예비.
+  // 시험 전용 TTS(lib/tts.js). 운영에서는 꺼 둔다
+  nunchiTts: {
+    enabled: env.NUNCHI_TTS_TEST === '1',
+    model: env.NUNCHI_TTS_MODEL || 'eleven_multilingual_v2',
+    perDay: num(env.NUNCHI_TTS_PER_DAY, 12),
+    maxChars: 80,
+  },
   nunchiStt: {
     apiKey: env.ELEVENLABS_API_KEY || '',
     realtimeModel: env.ELEVENLABS_STT_REALTIME_MODEL || 'scribe_v2_realtime',

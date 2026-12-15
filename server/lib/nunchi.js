@@ -25,7 +25,7 @@ const oneLine = (v, max = MAX_TEXT) => [...String(v ?? '').replace(/\s+/g, ' ').
 
 /** 앱이 보낸 값을 검사해 정해진 모양으로만 받는다. 틀리면 400 */
 function readInput(b) {
-  const mode = b.mode === 'LOVE' ? 'LOVE' : b.mode === 'WORK' ? 'WORK' : null
+  const mode = typeof b.mode === 'string' && Object.hasOwn(SCENES, b.mode) ? b.mode : null
   const transcript = oneLine(b.transcript)
   if (!mode || !transcript) throw new NunchiError(400, 'mode와 transcript가 필요해요')
   const history = (Array.isArray(b.history) ? b.history : [])
@@ -45,14 +45,33 @@ function readInput(b) {
 
 const WHO = { me: '나(착용자)', other: '상대', unsure: '누군지 모름' }
 
+// 모드별 장면·신호 예시·답 말투. 육아: 상대 = 아이, 착용자 = 부모. 아이 말·행동에서 속마음을 읽고 부모가 할 말을 고른다
+const SCENES = {
+  WORK: {
+    scene: '직장·업무 대화',
+    examples: '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음',
+    tone: '정중한 업무 말투(존댓말)',
+    fastTone: '정중한 존댓말',
+    gain: '상대의 호감',
+  },
+  LOVE: {
+    scene: '소개팅·썸·연인 사이의 대화',
+    examples: '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호',
+    tone: '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말',
+    fastTone: '다정한 말투(상대 말투에 맞춤)',
+    gain: '상대의 호감',
+  },
+  PARENT: {
+    scene: '부모와 아이(유아~초등)의 대화. 상대는 아이, 안경 착용자는 부모',
+    examples: '떼쓰기, 아쉬움, 회피, 관심 끌기, 서운함, 억울함, 불안, 비교, 허락 구하기, 자랑',
+    tone: '아이 눈높이의 다정하고 짧은 반말. 먼저 마음을 읽어 주고("~하고 싶었구나") 놀이나 고를 수 있는 선택으로 이어 준다. 훈계·협박·비교 없이',
+    fastTone: '아이 눈높이의 다정한 반말, 공감 먼저',
+    gain: '아이 마음이 열리는 정도',
+  },
+}
+
 function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
-  const scene = mode === 'WORK' ? '직장·업무 대화' : '소개팅·썸·연인 사이의 대화'
-  const examples = mode === 'WORK'
-    ? '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음'
-    : '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호'
-  const tone = mode === 'WORK'
-    ? '정중한 업무 말투(존댓말)'
-    : '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말'
+  const { scene, examples, tone, gain } = SCENES[mode]
   // 음량 힌트를 약하게 쓰면 모델이 큰 소리 착용자 말을 상대로 뒤집었다(G2 Simulator, 2026-12-15). 강한 근거로 준다.
   const levelHint = hint ? `마이크 음량으로 본 잠정 화자: ${WHO[hint]}. 착용자 입이 마이크에 가까워 착용자 말이 훨씬 크게 들리므로 강한 근거다. 대화 흐름이 분명히 반대일 때만 뒤집고, 헷갈리면 "unsure".` : '마이크 음량 정보는 없다.'
   return [
@@ -64,11 +83,11 @@ function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
     `2) signal: 신호 종류. 말 그대로가 진심이면 숨은 뜻을 지어내지 말고 "진심 어린 호감"처럼 있는 그대로 적습니다. 참고 예시(${examples})는 들어맞을 때만 씁니다.`,
     '3) intent: 속뜻을 16자 이내의 완결된 짧은 말로.',
     `4) replies: 서로 다른 답 3개. 상대의 마지막 말에 바로 이어 할 수 있는 대답. 대화에 없는 장소·물건·사람·약속을 지어내지 않습니다. 비난·비꼼·훈계 없이 ${tone}로.`,
-    '5) likability: 그 답에 상대 호감이 몇 퍼센트포인트 오르내릴지 -30~30 정수. 3개 값은 서로 다르게.',
+    `5) likability: 그 답에 ${gain}가 몇 퍼센트포인트 오르내릴지 -30~30 정수. 3개 값은 서로 다르게. why: 그 답을 권하는 이유를 12자 이내로.`,
     '6) emotions: 상대의 감정 분포. 정수, 합 100.',
     `signal, intent, reply text는 한국어, 공백 포함 ${MAX_LINE}자를 넘지 않는 8~16자 한 문장.`,
     'speaker가 "me"나 "unsure"여도 나머지 필드는 직전 상대 말 기준으로 채웁니다.',
-    '출력 형식: {"speaker_why":"...","speaker":"other","want":"...","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":15}],"emotions":{"긍정":0,"부정":0,"호감":0,"비호감":0,"궁금":0,"확신":0,"적개심":0,"질의":0}}',
+    '출력 형식: {"speaker_why":"...","speaker":"other","want":"...","signal":"...","intent":"...","replies":[{"text":"...","likability":10,"why":"..."},{"text":"...","likability":5,"why":"..."},{"text":"...","likability":15,"why":"..."}],"emotions":{"긍정":0,"부정":0,"호감":0,"비호감":0,"궁금":0,"확신":0,"적개심":0,"질의":0}}',
     history.length
       ? `앞 대화(오래된 것부터, 화자는 앱이 잠정으로 붙인 것): ${JSON.stringify(history.map(h => `${WHO[h.who]}: ${h.text}`))}`
       : '앞 대화는 없습니다. 모르는 상황을 지어내지 않습니다.',
@@ -81,14 +100,13 @@ function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
 
 /** 1단계 빠른 프롬프트: 생각 과정(speaker_why·want) 없이 바로 답한다. 출력 토큰이 적어 빠르다 */
 function buildFastPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
-  const scene = mode === 'WORK' ? '직장·업무 대화' : '소개팅·썸·연인 사이의 대화'
-  const tone = mode === 'WORK' ? '정중한 존댓말' : '다정한 말투(상대 말투에 맞춤)'
+  const { scene, fastTone: tone } = SCENES[mode]
   return [
     `${scene}에서 마지막 말의 속뜻과 착용자가 바로 말할 답 3개를 JSON 하나로만 답하세요.`,
     `speaker: 마지막 말을 한 사람. "other"(상대) | "me"(안경 착용자, 보통 보여 준 추천 답을 읽음) | "unsure".`,
     `signal(신호 종류), intent(속뜻), replies[].text(${tone}, 대화에 없는 사실을 지어내지 않음)는 한국어 8~16자. 말 그대로가 진심이면 그대로 적는다.`,
-    'replies 3개는 서로 다르게, likability는 -30~30 정수(서로 다름). emotions는 긍정·부정·호감·비호감·궁금·확신·적개심·질의 정수 합 100.',
-    '형식: {"speaker":"other","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":-5}],"emotions":{"긍정":50,"궁금":50}}',
+    'replies 3개는 서로 다르게, likability는 -30~30 정수(서로 다름), why는 권하는 이유 12자 이내. emotions는 긍정·부정·호감·비호감·궁금·확신·적개심·질의 정수 합 100.',
+    '형식: {"speaker":"other","signal":"...","intent":"...","replies":[{"text":"...","likability":10,"why":"..."},{"text":"...","likability":5,"why":"..."},{"text":"...","likability":-5,"why":"..."}],"emotions":{"긍정":50,"궁금":50}}',
     history.length ? `앞 대화: ${JSON.stringify(history.map(h => `${WHO[h.who]}: ${h.text}`))}` : '앞 대화 없음.',
     shown.length ? `직전 추천 답(다시 쓰지 말 것): ${JSON.stringify(shown)}` : '',
     hint ? `음량 힌트: ${WHO[hint]}(강한 근거).` : '',
@@ -163,8 +181,11 @@ async function nunchiRoute(store, body) {
   if (JSON.stringify(body ?? {}).length > config.nunchi.maxBodyChars) return [413, { error: '요청이 너무 커요' }]
   try {
     const input = readInput(body ?? {})
+    // 한도 확인(Redis 왕복)을 모델 호출과 겹쳐 지연을 줄인다. 한도 초과면 결과는 버린다
+    const decoding = decode(input)
+    decoding.catch(() => {})
     await takeNunchiQuota(store)
-    const { model, result } = await decode(input)
+    const { model, result } = await decoding
     return [200, { ok: true, stage: input.stage, model, result }]
   } catch (e) {
     if (e instanceof NunchiError) return [e.status, { error: e.message }]
