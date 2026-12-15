@@ -19,7 +19,8 @@ mkdirSync(OUT, { recursive: true })
 type Key = 'work' | 'dating' | 'blind' | 'couple' | 'parent'
 // path: 메뉴 글자(최상위, 하위). 메뉴는 마지막 위치를 기억하므로 화면 로그(NUNCHI_MENU)를 보며 찾아간다
 const MODES: Record<Key, { mode: string; path: string[]; screen: string; first: string; script?: string[] }> = {
-  work: { mode: 'WORK', path: ['회사', '일잘러'], screen: 'work/pro', first: '이번 주 금요일까지 보고서 가능할까요?' },
+  // 회사는 하위 메뉴 없이 들어가 시작 질문(상대·자리)을 띄운다. --ask 상사,회의로 답하고, 없으면 말이 들어와 건너뛴다
+  work: { mode: 'WORK', path: ['회사'], screen: 'work', first: '이번 주 금요일까지 보고서 가능할까요?' },
   dating: { mode: 'LOVE', path: ['연애', '썸·연인'], screen: 'love/dating', first: '오늘 즐거웠어요. 다음에 또 봐요.' },
   blind: { mode: 'BLIND_DATE', path: ['연애', '소개팅'], screen: 'love/blind-date', first: '사진보다 실물이 훨씬 나으시네요.' },
   couple: { mode: 'COUPLE', path: ['연애', '오래된 연인'], screen: 'love/couple', first: '요즘 나한테 좀 무심한 것 같아.' },
@@ -28,7 +29,7 @@ const MODES: Record<Key, { mode: string; path: string[]; screen: string; first: 
 
 /** 마지막 메뉴 화면: 단계(최상위면 null, 하위면 부모 글자)와 커서 글자 */
 function menuState(): { parent: string | null; cursor: string } | null {
-  const e = [...entries].reverse().find(x => x.message.startsWith('NUNCHI_MENU ') || x.message.startsWith('NUNCHI_SCREEN chat'))
+  const e = [...entries].reverse().find(x => x.message.startsWith('NUNCHI_MENU ') || /^NUNCHI_SCREEN (chat|ask)/.test(x.message))
   if (!e || e.message.startsWith('NUNCHI_SCREEN')) return null
   const m = JSON.parse(e.message.slice(12)) as { heard: string; bottom: string }
   const parent = m.heard.includes('/') ? m.heard.split('/').pop()!.trim() : null
@@ -38,8 +39,11 @@ function menuState(): { parent: string | null; cursor: string } | null {
 
 async function goto(path: string[], screen: string) {
   const since = lastId()
+  const entered = new RegExp(`^NUNCHI_SCREEN (chat|ask) ${screen}$`)
   for (let step = 0; step < 16; step++) {
     await poll()
+    // 시작 질문 화면도 메뉴 모양(NUNCHI_MENU)이라, 들어갔다는 줄이 보이면 더 누르지 않는다
+    if (entries.some(x => x.id > since && entered.test(x.message))) break
     const st = menuState()
     if (!st) break
     const want = st.parent === null ? path[0] : st.parent === path[0] ? path[1] : null
@@ -47,11 +51,29 @@ async function goto(path: string[], screen: string) {
     else await input(st.cursor === want ? 'click' : 'down')
     await sleep(700)
   }
-  await waitLog(new RegExp(`^NUNCHI_SCREEN chat ${screen}$`), since, 8000)
+  await waitLog(entered, since, 8000)
   await pickMic('glasses')
   await sleep(2500)
 }
+
+/** 시작 질문에 답한다(안경 화면 글자를 보며 아래로 밀어 찾고 탭). 질문 화면 스크린샷을 남긴다 */
+async function answerAsk(labels: string[], key: string) {
+  for (const [i, want] of labels.entries()) {
+    await shot(OUT, `${key}-ask-${i + 1}`)
+    for (let step = 0; step < 8; step++) {
+      await poll()
+      const e = [...entries].reverse().find(x => x.message.startsWith('NUNCHI_MENU '))
+      const cursor = e ? ((JSON.parse(e.message.slice(12)) as { bottom: string }).bottom.split('\n').find(l => l.startsWith('>')) ?? '').replace('>', '').trim() : ''
+      if (cursor === want) break
+      await input('down')
+      await sleep(600)
+    }
+    await input('click')
+    await sleep(800)
+  }
+}
 const KEYS = arg('--modes', 'work,dating,blind,couple,parent').split(',') as Key[]
+const ASK = arg('--ask', '') ? arg('--ask', '').split(',') : []
 
 const code = () => readFileSync(join(ROOT, '.env'), 'utf8').split('\n').find(l => l.startsWith('NUNCHI_ACCESS_CODE='))?.split('=').slice(1).join('=').trim() ?? ''
 
@@ -104,6 +126,7 @@ async function main() {
   for (const key of KEYS) {
     const m = MODES[key]
     await goto(m.path, m.screen)
+    if (key === 'work' && ASK.length) await answerAsk(ASK, key)
     await shot(OUT, `${key}-start`)
     let other = m.first
     let prevReplies: string[] = []

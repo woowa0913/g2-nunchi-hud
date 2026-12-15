@@ -3,6 +3,7 @@
 // full이 오면 그것으로 바꾼다. 둘 다 실패하면 null → 부르는 쪽이 규칙 폴백("AI 응답 없음")을 쓴다.
 import type { Speaker } from '../hud/speaker'
 import type { ContextTurn, Mode, NuanceResult } from './nuanceEngine'
+import type { WorkCtx } from '../hud/workCoach'
 
 /** 눈치코치 중계(AI 해석·받아쓰기 토큰, Vercel 프로젝트 g2-nunchi-coach). app.json network whitelist와 같아야 한다 */
 export const RELAY_BASE = 'https://g2-nunchi-coach.vercel.app'
@@ -17,6 +18,8 @@ export interface RelayDecodeInput {
   hint: Speaker | null
   gapMs: number | null
   shownReplies: string[]
+  /** 회사 모드 상대·자리·답변 유형·메모. 다른 모드는 없다(요청 본문도 예전과 같다) */
+  ctx?: WorkCtx
 }
 
 export interface RelayDecodeOptions {
@@ -48,6 +51,7 @@ async function callStage(stage: Stage, input: RelayDecodeInput, o: RelayDecodeOp
         hint: input.hint,
         gapMs: input.gapMs,
         shownReplies: input.shownReplies,
+        ctx: input.ctx,
       }),
     })
     if (!res.ok) {

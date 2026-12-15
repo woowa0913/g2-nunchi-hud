@@ -3,8 +3,9 @@
 // 화면 출력(render)과 디코딩(decode)을 주입받아 SDK 없이도 테스트할 수 있다.
 
 import { GLASSES_HELP } from '../glasses/help'
-import { MODE_LABEL, type ContextTurn, type Mode, type NuanceResult } from '../services/nuanceEngine'
+import { MODE_LABEL, contextLimit, type ContextTurn, type Mode, type NuanceResult } from '../services/nuanceEngine'
 import { DEFAULT_CALIB, SPEAKER_LABEL, classifyByLevel, decideSpeaker, matchReply, type LevelCalib, type Speaker, type SpeakerDecision, type SpeechMeta } from './speaker'
+import { STYLE_MATCH, createWorkCoach, rollingWindow, type WorkCoach, type WorkCtx } from './workCoach'
 
 export interface HudView {
   menu?: boolean
@@ -48,7 +49,7 @@ export function modeNotice(mode: Mode): string {
 }
 
 export const NOTICE_MS = 2000
-/** 문맥으로 기억해 두는 대화 수 */
+/** 문맥으로 기억해 두는 대화 수(회사 모드는 7, contextLimit) */
 export const HISTORY_LIMIT = 6
 
 /** 대화 한 줄에 들어가는 폭. 한글·한자 등은 2칸, 영문·숫자는 1칸으로 센다. */
@@ -132,6 +133,8 @@ export interface HudState {
   demo?: boolean
   /** 문장을 받아 AI가 해석하는 중(첫 답이 오기 전) */
   analyzing?: boolean
+  /** 회사 모드: 상단 가운데 작은 표시(상대 · 자리 · 답변 유형) */
+  badge?: string
 }
 
 /** 화면에 붙는 모드 표시. 예: [회사], [연애 데모] */
@@ -147,6 +150,8 @@ export interface DecodeExtra {
   shownReplies?: string[]
   /** 빠른 1단계 답이 먼저 오면 부른다(중계 2단계) */
   onEarly?: (r: NuanceResult) => void
+  /** 회사 모드 상대·자리·답변 유형·메모(다른 모드는 없음) */
+  ctx?: WorkCtx
 }
 
 export interface ControllerDeps {
@@ -225,8 +230,20 @@ export function createController(deps: ControllerDeps) {
   }
   let seq = 0
   let noticeTimer: unknown = null
+  /** 회사 모드 코치(상대·자리·답변 유형). 다른 모드는 null이라 예전과 같다 */
+  let coach: WorkCoach | null = null
+  function resetCoach() {
+    coach = state.mode === 'WORK' ? createWorkCoach() : null
+  }
+  /** 착용자가 말한 답의 유형을 센다: 추천 일치 줄, 아니면 충분히 비슷한 추천 */
+  function countPick(text: string, replyIndex: number | undefined) {
+    if (!coach || !state.result) return
+    const index = replyIndex ?? matchReply(text, state.result.replies, STYLE_MATCH)?.index
+    if (index !== undefined) coach.pick(coach.stylesFor(state.result.styles)[index])
+  }
 
   function paint() {
+    state.badge = coach?.badge()
     deps.render(buildView(state), { ...state })
   }
 
@@ -257,6 +274,15 @@ export function createController(deps: ControllerDeps) {
     resetContext() {
       state.history = []
       state.context = []
+      resetCoach()
+    },
+    /** 회사 모드 시작 질문의 답(null = 건너뛰기) */
+    choose(kind: 'partner' | 'place', value: string | null) {
+      coach?.choose(kind, value)
+      paint()
+    },
+    get coach(): WorkCoach | null {
+      return coach
     },
     start() {
       paint()
@@ -275,6 +301,7 @@ export function createController(deps: ControllerDeps) {
       // 데모 발화는 이어지는 대화가 아니므로 문맥을 비운다.
       state.history = []
       state.context = []
+      resetCoach()
       await decodeCurrent()
     },
     /** 모드 선택 화면에서 고른 모드로 새 대화를 시작한다 */
@@ -286,6 +313,7 @@ export function createController(deps: ControllerDeps) {
       state.demo = demo
       state.history = []
       state.context = []
+      resetCoach()
       state.utterance = ''
       state.live = ''
       state.result = null
@@ -298,6 +326,7 @@ export function createController(deps: ControllerDeps) {
       ++seq // 진행 중인 디코딩 결과는 버린다
       state.history = []
       state.context = []
+      resetCoach()
       state.utterance = ''
       state.live = ''
       state.result = null
@@ -308,6 +337,7 @@ export function createController(deps: ControllerDeps) {
     async toggleMode() {
       clearNotice()
       state.mode = state.mode === 'WORK' ? 'LOVE' : 'WORK'
+      resetCoach()
       state.notice = modeNotice(state.mode)
       paint()
       const mine = ++seq
@@ -354,8 +384,9 @@ export function createController(deps: ControllerDeps) {
       const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
       const level = replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
-      const context = state.history.slice(-HISTORY_LIMIT)
-      state.history = [...state.history, turn].slice(-(HISTORY_LIMIT + 1))
+      const limit = contextLimit(state.mode)
+      const context = rollingWindow(state.history, limit)
+      state.history = rollingWindow([...state.history, turn], limit + 1)
       if (replyMatch) return settle(decideSpeaker({ replyMatch, level }), trimmed, turn, null, ++seq)
       const mine = ++seq
       state.analyzing = true
@@ -371,8 +402,10 @@ export function createController(deps: ControllerDeps) {
         settled = true
         settle(decide(early), trimmed, turn, early, mine)
       }
-      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies, onEarly })
+      const ctx = coach?.request()
+      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies, onEarly, ...(ctx ? { ctx } : {}) })
       if (mine !== seq) return
+      coach?.absorb(result.work)
       if (!settled) return settle(decide(result), trimmed, turn, result, mine)
       if (state.heardWho === 'other' && state.utterance === trimmed && !result.aiFailed) {
         state.result = result
@@ -389,13 +422,15 @@ export function createController(deps: ControllerDeps) {
     state.heardWho = decision.speaker
     state.heardText = text
     if (decision.speaker === 'other' && result) {
-      state.context = state.history.slice(0, -1).slice(-HISTORY_LIMIT)
+      coach?.otherTurn()
+      state.context = rollingWindow(state.history.slice(0, -1), contextLimit(state.mode))
       state.utterance = text
       state.result = result
       state.selected = -1
       state.speakerNote = null
     } else if (decision.speaker === 'me') {
-      // 내 말은 기록만. 추천 답을 읽었으면 그 줄을 표시한다
+      // 내 말은 기록만. 추천 답을 읽었으면 그 줄을 표시한다(회사 모드는 그 답의 유형을 센다)
+      countPick(text, decision.replyIndex)
       if (decision.replyIndex !== undefined) state.selected = decision.replyIndex
       state.speakerNote = null
     } else {
