@@ -19,6 +19,7 @@ export const MAX_LINE = 20
 export const REPLY_COUNT = 3
 
 export interface NuanceResult {
+  suggestion?: import('../hud/conversation').Suggestion
   signal: string
   intent: string
   /** 상대에게 그대로 말할 수 있는 답변 대안 3가지 (기분 상하지 않게) */

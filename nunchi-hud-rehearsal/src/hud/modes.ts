@@ -27,6 +27,8 @@ export function menuView(index: number, parent?: AppMode): HudView {
   const rows = items.slice(start, start + 3).map((item, i) =>
     (start + i === index ? '>   ' : '     ') + item.label)
   return {
+    menuIcons: parent ? undefined : APP_MODES.slice(start, start + 3).map(m => m.mode),
+    parentIcon: parent?.mode,
     menu: true, heard: parent ? '눈치코치   /   ' + parent.label : '눈치코치',
     top: '', mid: '', bottom: rows.join('\n'), best: index - start,
   }

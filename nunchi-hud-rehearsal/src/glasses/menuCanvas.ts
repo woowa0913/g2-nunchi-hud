@@ -1,7 +1,9 @@
+import { drawIcon } from './icons'
+import { drawConversation } from './conversationCanvas'
 import type { HudView } from '../hud/controller'
 
 // WebView와 G2는 같은 좌표를 사용한다. SDK로 보내는 PNG는 회색조다.
-export function drawMenu(canvas: HTMLCanvasElement, view: HudView, green = false) {
+export function drawHud(canvas: HTMLCanvasElement, view: HudView, green = false) {
   canvas.width = 576
   canvas.height = 288
   const g = canvas.getContext('2d')!
@@ -11,19 +13,13 @@ export function drawMenu(canvas: HTMLCanvasElement, view: HudView, green = false
   g.lineJoin = g.lineCap = 'round'
   g.lineWidth = 2
   g.strokeStyle = g.fillStyle = ink(174)
-  // 눈 모양의 심벌
-  g.beginPath()
-  g.moveTo(14, 25)
-  g.bezierCurveTo(24, 10, 36, 10, 46, 25)
-  g.bezierCurveTo(36, 40, 24, 40, 14, 25)
-  g.stroke()
-  g.beginPath()
-  g.arc(30, 25, 5, 0, Math.PI * 2)
-  g.fill()
+  drawIcon(g, view.conversation?.mode ?? view.parentIcon ?? 'brand', 14, 8, 33, ink(220))
+  g.fillStyle = ink(215)
   g.font = '600 21px "Apple SD Gothic Neo", sans-serif'
-  g.fillText(view.heard, 58, 33)
+  if (view.menu) g.fillText(view.heard, 58, 33)
   g.fillStyle = ink(65)
   g.fillRect(8, 49, 560, 2)
+  if (view.conversation) return drawConversation(g, view.conversation, ink)
   view.bottom.split('\n').forEach((line, i) => {
     const y = 91 + i * 72
     const selected = i === view.best
@@ -36,8 +32,10 @@ export function drawMenu(canvas: HTMLCanvasElement, view: HudView, green = false
       g.lineTo(19, y + 6)
       g.stroke()
     }
+    const icon = view.menuIcons?.[i]
+    if (icon) drawIcon(g, icon, 48, y - 15, 30, ink(selected ? 238 : 130))
     g.fillStyle = ink(selected ? 245 : 127)
     g.font = (selected ? '700' : '500') + ' 23px "Apple SD Gothic Neo", sans-serif'
-    g.fillText(line.replace(/^>?\s*/, ''), 54, y + 8, 500)
+    g.fillText(line.replace(/^>?\s*/, ''), icon ? 94 : 54, y + 8, icon ? 465 : 500)
   })
 }
