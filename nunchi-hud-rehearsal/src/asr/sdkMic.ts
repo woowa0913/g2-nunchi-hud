@@ -7,6 +7,7 @@ import { toDbfs, type SpeechMeta } from '../hud/speaker'
 import type { CloudStt } from './cloudStt'
 import type { DiagStore } from './diag'
 import type { LocalWhisper } from './localWhisper'
+import { createSentenceOrder } from './sentenceOrder'
 import { cleanTranscript, createSegmenter, frameRms, normalizeGain, pcmBytesToInt16 } from './segmenter'
 
 export interface MicHandlers {
@@ -25,6 +26,8 @@ const OPEN_TIMEOUT_MS = 6000
 export const STT_DOWN_HINT = '받아쓰기 연결이 안 돼요 · 다시 말해 주세요'
 /** 클라우드 받아쓰기일 때 문장 끝으로 보는 쉼. Whisper(800ms)보다 짧게 */
 export const CLOUD_END_SILENCE_MS = 500
+/** 앞 문장의 받아쓰기를 기다려 주는 시간 */
+export const ORDER_WAIT_MS = 1500
 const LABEL: Record<AudioInputSource, string> = {
   [AudioInputSource.Glasses]: 'G2 안경 마이크',
   [AudioInputSource.Phone]: '폰 마이크',
@@ -62,25 +65,30 @@ export function createSdkMic(
   let lastAudioAt = 0
   let silentTimer: ReturnType<typeof setTimeout> | undefined
 
-  function useWhisper(pcm: Int16Array, t0: number, sec: string, meta: SpeechMeta, path: string) {
+  const order = createSentenceOrder(ORDER_WAIT_MS)
+  type InTurn = ReturnType<typeof order.reserve>
+
+  function useWhisper(inTurn: InTurn, pcm: Int16Array, t0: number, sec: string, meta: SpeechMeta, path: string) {
     if (whisper.available === false) {
       // 가벼운 배포판: 클라우드가 둘 다 실패하면 받아쓸 길이 없다. 조용히 지우지 않고 다시 말해 달라고 알린다
       console.warn(`[mic] 받아쓰기 실패(${path}): 클라우드 실패, 폰 안 받아쓰기 없음 · 말 ${sec}초`)
       diag.asr(Math.round(performance.now() - t0), false)
-      return handlers.onInterim(STT_DOWN_HINT)
+      return inTurn(() => handlers.onInterim(STT_DOWN_HINT))
     }
     if (!whisperStarted) loadModel()
-    void whisper.transcribe(normalizeGain(pcm)).then(raw => deliver(raw, t0, sec, meta, path))
+    void whisper.transcribe(normalizeGain(pcm)).then(raw => deliver(inTurn, raw, t0, sec, meta, path))
   }
 
-  function deliver(raw: string, t0: number, sec: string, meta: SpeechMeta, path: string) {
+  function deliver(inTurn: InTurn, raw: string, t0: number, sec: string, meta: SpeechMeta, path: string) {
     const ms = Math.round(performance.now() - t0)
     // 실기기 속도 확인용(원문은 남기지 않음)
     console.info(`[mic] 받아쓰기(${path}) ${ms}ms · 말 ${sec}초 · ${meta.dbfs}dBFS · 쉼 ${meta.gapMs ?? '-'}ms · ${raw ? '글자 있음' : '빈 결과'}`)
     const text = cleanTranscript(raw)
     diag.asr(ms, Boolean(text))
-    if (text) handlers.onFinal(text, meta)
-    else if (whisper.busy === 0) handlers.onInterim('')
+    inTurn(() => {
+      if (text) handlers.onFinal(text, meta)
+      else if (whisper.busy === 0) handlers.onInterim('')
+    })
   }
 
   const segmenter = createSegmenter(
@@ -88,12 +96,13 @@ export function createSdkMic(
       const meta: SpeechMeta = { dbfs: toDbfs(stats.voicedRms), peakDbfs: toDbfs(stats.peak), gapMs: stats.gapMs }
       diag.segment(meta.dbfs)
       handlers.onInterim('(받아쓰는 중…)')
+      const inTurn = order.reserve()
       const t0 = performance.now()
       const sec = (pcm.length / 16000).toFixed(1)
-      if (!cloud) return useWhisper(pcm, t0, sec, meta, 'whisper')
+      if (!cloud) return useWhisper(inTurn, pcm, t0, sec, meta, 'whisper')
       void cloud.finish(normalizeGain(pcm)).then(text => {
-        if (text === null) useWhisper(pcm, t0, sec, meta, 'whisper 폴백')
-        else deliver(text, t0, sec, meta, cloud.lastPath ?? 'cloud')
+        if (text === null) useWhisper(inTurn, pcm, t0, sec, meta, 'whisper 폴백')
+        else deliver(inTurn, text, t0, sec, meta, cloud.lastPath ?? 'cloud')
       })
     },
     () => {
@@ -192,6 +201,11 @@ export function createSdkMic(
       return null
     },
     stop,
+    /** 대화가 바뀔 때: 하던 말과 아직 받아쓰는 말을 버린다. 듣기는 그대로 둔다 */
+    forget() {
+      segmenter.reset()
+      order.clear()
+    },
     /** onEvenHubEvent에서 받은 이벤트를 그대로 넘긴다 */
     receive(event: EvenHubEvent) {
       const audio = event.audioEvent

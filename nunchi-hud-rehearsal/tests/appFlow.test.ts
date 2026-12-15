@@ -20,6 +20,10 @@ function setup(opts: { demoOk?: boolean; demo?: boolean; recap?: HudView } = {})
     async recover() {
       this.recovers++
     },
+    forgets: 0,
+    forget() {
+      this.forgets++
+    },
   }
   const demo = { starts: [] as string[], stops: 0, async start(m: string) { this.starts.push(m) }, stop() { this.stops++ } }
   const controller = createController({ render: () => {}, decode: async (t, m) => decodeByRule(t, m) })
@@ -202,6 +206,17 @@ describe('대화 화면', () => {
     expect(b.flow.mode.key).toBe('love/dating-demo')
     expect(b.demo.starts).toEqual([])
     expect(b.notices[0]).toContain('맥 G2 Simulator 연결 필요')
+  })
+
+  it('대화를 떠날 때만 받아쓰는 중인 말을 버린다. 마이크만 끄면 버리지 않는다', async () => {
+    const { flow, mic } = setup()
+    flow.start()
+    await flow.handle('tap')
+    await flow.handle('tap')
+    await flow.handle('mic')
+    expect(mic.forgets).toBe(0)
+    await flow.handle('double')
+    expect(mic.forgets).toBe(1)
   })
 
   it('데모 대본이 없는 모드는 데모를 켜도 일반 대화로 들어간다', async () => {

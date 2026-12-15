@@ -124,6 +124,7 @@ startDiagPainter(diag, () => {}, setDiag)
 function newConversation() {
   capture?.leaveChat()
   recap.begin(appFlow.mode)
+  mic.forget()
   controller.newConversation()
   setStatus('새 대화 시작 · 문맥 비움', 'ok')
 }

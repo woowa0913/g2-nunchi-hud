@@ -112,6 +112,10 @@ export function createBrowserSpeech(handlers: BrowserSpeechHandlers) {
       rec?.stop()
       if (!rec) handlers.onState(false)
     },
+    /** 하던 말을 버린다. 듣는 중이면 onend에서 다시 열린다 */
+    forget() {
+      rec?.abort()
+    },
     /** 모드가 바뀌면 인식 언어도 바꾼다. 듣는 중이면 새 언어로 다시 연다. */
     setLang(nextLang: string) {
       if (nextLang === lang) return

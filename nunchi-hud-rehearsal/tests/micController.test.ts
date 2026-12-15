@@ -3,16 +3,17 @@ import { describe, expect, it, vi } from 'vitest'
 
 const web = vi.hoisted(() => ({ onState: null as null | ((on: boolean) => void) }))
 const g2Receive = vi.hoisted(() => vi.fn())
+const forget = vi.hoisted(() => ({ web: vi.fn(), sdk: vi.fn() }))
 
 vi.mock('../src/asr/browserSpeech', () => ({
   createBrowserSpeech: (h: { onState: (on: boolean) => void }) => {
     web.onState = h.onState
-    return { supported: true, start: () => h.onState(true), stop: () => {} } // end는 테스트가 나중에 보낸다
+    return { supported: true, start: () => h.onState(true), stop: () => {}, forget: forget.web } // end는 테스트가 나중에 보낸다
   },
 }))
 vi.mock('../src/asr/localWhisper', () => ({ createLocalWhisper: () => ({ dispose() {} }) }))
 vi.mock('../src/asr/sdkMic', () => ({
-  createSdkMic: () => ({ start: async () => null, stop: async () => {}, recover: async () => {}, receive: g2Receive, dispose() {} }),
+  createSdkMic: () => ({ start: async () => null, stop: async () => {}, recover: async () => {}, receive: g2Receive, forget: forget.sdk, dispose() {} }),
 }))
 
 import { createMicController } from '../src/asr/micController'
@@ -34,5 +35,13 @@ describe('micController 출처 전환', () => {
     mic.receive({ audioEvent: { audioPcm: new Uint8Array(2) } } as never)
     expect(g2Receive).toHaveBeenCalledTimes(1)
     delete (globalThis as Record<string, unknown>).__g2simSpeech
+  })
+
+  it('대화가 바뀌면 모든 경로의 하던 말을 버린다', () => {
+    const mic = createMicController({ hear() {}, submit() {} }, { setMic() {} }, diag as never)
+    mic.attachBridge({ audioControl: async () => true } as never, true)
+    mic.forget()
+    expect(forget.web).toHaveBeenCalledTimes(1)
+    expect(forget.sdk).toHaveBeenCalledTimes(2)
   })
 })

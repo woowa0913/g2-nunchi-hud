@@ -16,7 +16,8 @@ export interface FlowDeps {
   controller: Pick<Controller, 'enter' | 'tap' | 'choose' | 'start'>
   /** 대화 화면에 들어갈 때마다, 화면을 그리기 전에 부른다 */
   onEnterChat?: () => void
-  mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
+  /** forget = 하던 말과 아직 받아쓰는 말을 버린다 */
+  mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void>; forget(): void }
   demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
   scroll?: (delta: number) => void
   /** 대화를 끝낼 때 띄울 요약. 띄울 것이 없으면 null */
@@ -128,6 +129,7 @@ export function createAppFlow(deps: FlowDeps) {
     screen = recap ? 'recap' : 'menu'
     log(`NUNCHI_SCREEN ${screen}`)
     show()
+    deps.mic.forget()
     await micOff()
   }
 

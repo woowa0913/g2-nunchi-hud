@@ -163,6 +163,12 @@ export function createMicController(
     async recover() {
       await mic(route ?? 'none')?.recover()
     },
+    /** 대화가 바뀔 때: 하던 말과 아직 받아쓰는 말을 버려 다음 대화에 섞이지 않게 한다 */
+    forget() {
+      web.forget()
+      g2?.forget()
+      phone?.forget()
+    },
     receive(event: EvenHubEvent) {
       if (route === 'g2') g2?.receive(event)
       else if (route === 'phone') phone?.receive(event)

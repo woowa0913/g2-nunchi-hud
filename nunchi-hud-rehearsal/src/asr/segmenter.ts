@@ -24,6 +24,7 @@ export interface Segmenter {
   push(chunk: Int16Array): void
   /** 듣기를 멈출 때 진행 중인 말을 마지막 덩어리로 내보낸다 */
   flush(): void
+  /** 진행 중인 말을 버리고 처음부터 듣는다 */
   reset(): void
 }
 
@@ -152,6 +153,7 @@ export function createSegmenter(
       preroll = []
     },
     reset() {
+      if (inSpeech) hooks.onDiscard?.()
       frames = []
       preroll = []
       pending = new Int16Array(0)

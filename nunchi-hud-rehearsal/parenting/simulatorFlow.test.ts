@@ -7,7 +7,7 @@ function setup(search='') {
   const nav={search,replace:vi.fn()}
   const deps:FlowDeps={
     controller:{enter:vi.fn(),tap:vi.fn()},onEnterChat:vi.fn(),
-    mic:{listening:false,toggle:vi.fn(),recover:vi.fn()},
+    mic:{listening:false,toggle:vi.fn(),recover:vi.fn(),forget:vi.fn()},
     demo:{start:vi.fn(),stop:vi.fn()},demoAvailable:vi.fn(),waitMicReady:vi.fn(),
     showMenu:vi.fn(),notice:vi.fn(),exitConfirm:vi.fn(),
   }
