@@ -1,9 +1,10 @@
-// 화자 라벨 코퍼스를 컨트롤러에 넣어 판정을 모은다(테스트와 npm run corpus가 같이 쓴다).
+// 화자 라벨 코퍼스를 컨트롤러에 넣어 판정을 모은다(테스트와 npm run corpus가 같이 쓴다). 대화가 없는 모드는 빈 배열이다.
 import { createController, type ControllerDeps } from '../../src/hud/controller'
+import type { Mode } from '../../src/services/nuanceEngine'
 import { SPEAKER_DIALOGUES } from './speakerDialogues'
 
 export interface SpeakerRow {
-  mode: 'WORK' | 'LOVE'
+  mode: Mode
   situation: string
   text: string
   who: string
@@ -14,12 +15,12 @@ export interface SpeakerRow {
   shown: string | null
 }
 
-export async function runSpeakerCorpus(decode: ControllerDeps['decode']): Promise<SpeakerRow[]> {
+export async function runSpeakerCorpus(decode: ControllerDeps['decode'], mode: Mode): Promise<SpeakerRow[]> {
   const rows: SpeakerRow[] = []
-  for (const d of SPEAKER_DIALOGUES) {
+  for (const d of SPEAKER_DIALOGUES.filter(dialogue => dialogue.mode === mode)) {
     const decisions: Array<{ speaker: string; by: string }> = []
     const c = createController({ render: () => {}, decode, onSpeaker: dec => decisions.push(dec) })
-    if (d.mode === 'LOVE') await c.toggleMode()
+    c.enter(d.mode, false)
     for (const t of d.turns) {
       const before = c.state.result
       // 추천 읽기 문장은 룰 추천 기준으로 적어 두었다. LLM 추천이 화면에 떠 있으면 실제처럼 그 1번 답을 읽는다(띄어쓰기는 받아쓰기처럼 흔들어 둠)

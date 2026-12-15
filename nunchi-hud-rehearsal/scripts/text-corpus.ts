@@ -1,108 +1,109 @@
-// 텍스트 대화 코퍼스를 해석 엔진에 바로 넣어 표를 만든다. 시뮬레이터·음성 없음.
-// 1) tests/corpus/dialogues.ts: 상대 말 해석(신호·추천) 2) tests/corpus/speakerDialogues.ts: 화자 구분(나/상대)
-// 기본은 룰 폴백(키 없는 배포본과 같은 엔진). --llm 이면 .env의 NUNCHI_RELAY_CODE로 카메라 릴레이 중계(실기기와 같은 경로)를 부른다.
-// 중계 한도(분당 20회)를 넘지 않게 호출 사이를 띄운다. 실패하면 룰로 떨어진 것을 표에 남긴다.
-// 실행: npm run corpus [-- --llm]   결과: e2e-shots/corpus/text-corpus[-llm].md (접근 코드는 출력하지 않음)
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+// 텍스트 대화 코퍼스로 모드마다 점수표를 낸다. 시뮬레이터·음성 없음.
+// 실행: npm run corpus -- --engine rules|gateway|relay --judge on|off [--mode 모드이름]
+// 결과: e2e-shots/corpus/scorecard-<engine>.md (키와 접근 코드는 출력하지 않음)
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { decodeByRule, decodeNuance, type DecodeOptions, type Mode } from '../src/services/nuanceEngine'
-import type { ContextTurn } from '../src/services/nuanceEngine'
-import { DIALOGUES } from '../tests/corpus/dialogues'
+import { parseArgs } from 'node:util'
+import { entries } from '../src/hud/modes'
+import { decodeByRule, decodeNuance, type DecodeOptions } from '../src/services/nuanceEngine'
+import { CORPUS, type Dialogue } from '../tests/corpus/dialogues'
 import { runSpeakerCorpus, speakerStats } from '../tests/corpus/runSpeaker'
+import { loadEnv } from './env'
+import { ENGINES, type EngineName } from './evaluation/engines'
+import { createJudge, judgeOptions, type Judge, type Judgment } from './evaluation/judge'
+import { renderReport, scorecardTable, type TargetReport } from './evaluation/report'
+import { collectSamples, corpusOf, evaluationTargets, sleep, type Decode, type Sample, type Target } from './evaluation/samples'
+import { scorecard } from './evaluation/score'
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-
-function llmOptions(): DecodeOptions {
-  const env: Record<string, string> = {}
-  if (existsSync('.env')) {
-    for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
-      const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$/)
-      if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '')
-    }
-  }
-  if (!env.NUNCHI_RELAY_CODE) throw new Error('.env에 NUNCHI_RELAY_CODE가 없어 --llm을 쓸 수 없어요')
-  return { apiFormat: 'relay', relayCode: env.NUNCHI_RELAY_CODE, timeoutMs: 20000 }
-}
-
-const cell = (s: string) => s.replace(/\|/g, '／').replace(/\n/g, '<br>')
-const pct = (a: number, b: number) => `${a}/${b} (${Math.round((a / Math.max(1, b)) * 100)}%)`
+const JUDGE_CONCURRENCY = 4
 
 async function main() {
-  const useLlm = process.argv.includes('--llm')
-  const opts = useLlm ? llmOptions() : {}
-  const pace = useLlm ? 3300 : 0 // 분당 20회 한도 아래
-  const decode = async (t: string, m: Mode, ctx: ContextTurn[], extra?: { hint: ContextTurn['who'] | null; gapMs: number | null; shownReplies?: string[] }) => {
-    if (pace) await sleep(pace)
-    return decodeNuance(t, m, { ...opts, turns: ctx, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies })
-  }
+  const { engineName, judgeOn, modeLabel } = readArguments()
+  const env = loadEnv()
+  const engine = ENGINES[engineName]
+  const sharedDecode = sharedDecoder(engine.options(env))
+  const judgeSettings = judgeOn ? judgeOptions(env) : null
+  const judge = judgeSettings && createJudge(judgeSettings, fetch)
+  const { evaluated, notEvaluated } = plan(modeLabel)
+  if (judge) await checkJudge(judge, evaluated)
 
-  // 1) 상대 말 해석
-  const rows: string[] = []
-  const stats = { WORK: { n: 0, unclear: 0, llm: 0, expectMiss: 0 }, LOVE: { n: 0, unclear: 0, llm: 0, expectMiss: 0 } }
-  for (const d of DIALOGUES) {
-    const turns: ContextTurn[] = []
-    for (const t of d.turns) {
-      const r = await decode(t.text, d.mode, [...turns])
-      turns.push({ who: 'other', text: t.text })
-      const s = stats[d.mode]
-      s.n++
-      if (r.ruleId === 'unclear') s.unclear++
-      if (r.source === 'llm') s.llm++
-      if (t.expect && r.source === 'rule' && r.ruleId !== t.expect) s.expectMiss++
-      const replies = r.replies.map((x, i) => `${i + 1}. ${x} (${r.likability[i] >= 0 ? '+' : ''}${r.likability[i]})`).join('<br>')
-      rows.push(`| ${d.mode === 'WORK' ? '회사' : '연애'} | ${cell(d.situation)} | ${t.kind} | ${cell(t.text)} | ${cell(r.signal)} · ${r.emotion} ${r.percent}% | ${cell(r.intent)} | ${cell(replies)} | ${r.source} | ${r.ruleId} |`)
+  const directory = join('e2e-shots', 'corpus')
+  mkdirSync(directory, { recursive: true })
+  const file = join(directory, `scorecard-${engineName}.md`)
+  const reports: TargetReport[] = []
+  const save = () => writeFileSync(file, renderReport(engine.title, judgeSettings?.model ?? '끔', reports, notEvaluated))
+
+  for (const { target, dialogues } of evaluated) {
+    console.log(`${target.label} 해석 중`)
+    const decode = target.decode ?? sharedDecode
+    const samples = await collectSamples(dialogues, target.mode, decode, engine)
+    const speakerRows = await runSpeakerCorpus(async (...input) => {
+      await sleep(engine.paceMs)
+      return decode(...input)
+    }, target.mode)
+    reports.push({
+      label: target.label,
+      card: scorecard(samples, null, engineName !== 'rules'),
+      samples,
+      judgments: null,
+      speaker: speakerRows.length ? speakerStats(speakerRows) : null,
+    })
+    save()
+  }
+  if (judge) {
+    for (const [i, { target }] of evaluated.entries()) {
+      console.log(`${target.label} 채점 중`)
+      const report = reports[i]
+      report.judgments = await judgeAll(judge, report.samples, target)
+      report.card = scorecard(report.samples, report.judgments, engineName !== 'rules')
+      save()
     }
   }
-  const summary = (['WORK', 'LOVE'] as const)
-    .map(m => `- ${m === 'WORK' ? '회사' : '연애'}: ${stats[m].n}문장 · unclear ${pct(stats[m].unclear, stats[m].n)} · LLM 응답 ${stats[m].llm} · 기대 룰 불일치 ${stats[m].expectMiss}`)
-    .join('\n')
+  console.log(scorecardTable(reports))
+  for (const { label, reason } of notEvaluated) console.log(`${label}: 평가 안 함(${reason})`)
+  console.log(`결과: ${file}`)
+}
 
-  // 2) 화자 구분
-  const sp = await runSpeakerCorpus(decode)
-  const st = speakerStats(sp)
-  const otherRows = sp.filter(r => r.who === 'other')
-  // 화자 구분 전에는 모든 말을 상대 말로 해석해 화면에 냈다. 지금은 상대로 본 말만 해석이 바뀐다
-  const shownUnclear = sp.filter(r => r.shown === 'unclear').length
-  const shown = sp.filter(r => r.shown).length
-  // 화자 구분 전(모든 말을 상대 말로 룰 해석)의 unclear 비율 — 내 말까지 해석해 엉뚱한 추천이 나오던 몫을 본다
-  const beforeUnclear = sp.filter(r => decodeByRule(r.text, r.mode).ruleId === 'unclear').length
-  const spSummary = [
-    `- 화자 정확도: ${pct(st.right, st.n)} · 나↔상대 뒤바뀜 ${st.swapped} · 애매(추천 그대로) ${st.unsure}`,
-    `- 상대 말 ${otherRows.length}개 중 상대로 맞힘 ${otherRows.filter(r => r.got === 'other').length} · 내 말 ${st.n - otherRows.length}개 중 나로 맞힘 ${sp.filter(r => r.who === 'me' && r.got === 'me').length}`,
-    `- 화면에 새 해석을 낸 말: ${shown}/${st.n} (화자 구분 전에는 ${st.n}/${st.n}, 그중 룰 unclear ${pct(beforeUnclear, st.n)}) · 지금 그중 unclear ${pct(shownUnclear, shown)}`,
-  ].join('\n')
-  const spRows = sp.map(r => `| ${r.mode === 'WORK' ? '회사' : '연애'} | ${cell(r.situation)} | ${cell(r.text)} | ${r.db ?? '없음'} | ${r.who} | ${r.got}${r.got === r.who ? '' : r.got === 'unsure' ? ' (애매)' : ' ✗'} | ${r.by} | ${r.shown ?? '-'} |`)
+function readArguments(): { engineName: EngineName; judgeOn: boolean; modeLabel?: string } {
+  const { values } = parseArgs({ options: { engine: { type: 'string' }, judge: { type: 'string' }, mode: { type: 'string' } } })
+  if (!values.engine || !Object.hasOwn(ENGINES, values.engine)) throw new Error(`--engine ${Object.keys(ENGINES).join('|')} 중 하나를 적어 주세요`)
+  if (values.judge !== 'on' && values.judge !== 'off') throw new Error('--judge on|off 중 하나를 적어 주세요')
+  return { engineName: values.engine as EngineName, judgeOn: values.judge === 'on', modeLabel: values.mode }
+}
 
-  const title = useLlm ? 'LLM(카메라 릴레이 중계, 실패 시 룰)' : '룰 폴백 = 중계 없는 배포본 엔진'
-  const md = `# 텍스트 대화 코퍼스 결과 (${title})
+function sharedDecoder(options: DecodeOptions): Decode {
+  return (transcript, mode, context, extra) =>
+    decodeNuance(transcript, mode, { ...options, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies })
+}
 
-생성: ${new Date().toISOString()} · 문장: tests/corpus/dialogues.ts, tests/corpus/speakerDialogues.ts
+function plan(modeLabel: string | undefined) {
+  const targets = evaluationTargets(entries()).filter(target => modeLabel === undefined || target.label === modeLabel)
+  if (!targets.length) throw new Error(`--mode ${modeLabel}: 그런 모드가 없어요. ${evaluationTargets(entries()).map(t => t.label).join(', ')} 중에서 골라 주세요`)
+  const evaluated: { target: Target; dialogues: Dialogue[] }[] = []
+  const notEvaluated: { label: string; reason: string }[] = []
+  for (const target of targets) {
+    const corpus = corpusOf(target.mode, CORPUS)
+    if ('dialogues' in corpus) evaluated.push({ target, dialogues: corpus.dialogues })
+    else notEvaluated.push({ label: target.label, reason: corpus.notEvaluated })
+  }
+  return { evaluated, notEvaluated }
+}
 
-## 요약: 상대 말 해석
+/** 긴 해석을 돌리기 전에 심판 설정과 모드별 채점 재료가 맞는지 한 문장씩 확인한다 */
+async function checkJudge(judge: Judge, evaluated: { target: Target; dialogues: Dialogue[] }[]) {
+  for (const { target, dialogues } of evaluated) {
+    const oneSentence = [{ ...dialogues[0], turns: dialogues[0].turns.slice(0, 1) }]
+    const [sample] = await collectSamples(oneSentence, target.mode, async (text, mode) => decodeByRule(text, mode), { repeats: 1, paceMs: 0 })
+    await judge(sample, target.mode)
+  }
+}
 
-${summary}
-
-## 요약: 화자 구분 (음량은 가상 dBFS, 문턱 나 ≥ -32 · 상대 ≤ -40)
-
-${spSummary}
-
-## 화자 구분 문장별
-
-| 모드 | 상황 | 들린 말 | dB | 정답 | 판정 | 근거 | 새 해석 |
-|---|---|---|---|---|---|---|---|
-${spRows.join('\n')}
-
-## 상대 말 해석 문장별
-
-| 모드 | 상황 | 유형 | 상대 말 | 해석(신호 · 감정) | 숨은 뜻 | 추천 3개(호감도) | source | ruleId |
-|---|---|---|---|---|---|---|---|---|
-${rows.join('\n')}
-`
-  const out = join('e2e-shots', 'corpus')
-  mkdirSync(out, { recursive: true })
-  const file = join(out, useLlm ? 'text-corpus-llm.md' : 'text-corpus.md')
-  writeFileSync(file, md)
-  console.log(`${summary}\n${spSummary}\n결과: ${file}`)
+async function judgeAll(judge: Judge, samples: Sample[], target: Target): Promise<Judgment[]> {
+  const judgments: Judgment[] = []
+  for (let i = 0; i < samples.length; i += JUDGE_CONCURRENCY) {
+    judgments.push(...await Promise.all(samples.slice(i, i + JUDGE_CONCURRENCY).map(sample => judge(sample, target.mode))))
+  }
+  return judgments
 }
 
 main().catch(err => {
