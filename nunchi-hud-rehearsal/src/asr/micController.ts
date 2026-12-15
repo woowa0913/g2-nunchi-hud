@@ -57,8 +57,6 @@ export function createMicController(
         // (출처를 바꿔 이미 안경·폰 마이크가 열렸으면 그 경로를 지우지 않는다).
         webStopping = false
         route = null
-      } else if (webStopping) {
-        webStopping = false
         diag.stopped()
         view.setMic(false, '')
       }
@@ -99,6 +97,7 @@ export function createMicController(
   async function begin(r: MicRoute) {
     route = r
     if (r === 'web') {
+      webStopping = false
       web.start('ko-KR')
       return
     }

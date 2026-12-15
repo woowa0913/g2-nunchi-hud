@@ -30,11 +30,25 @@ describe('micController 출처 전환', () => {
     await mic.toggle()
     expect(mic.listening).toBe(true)
     await mic.setPrefer('glasses')
+    view.setMic.mockClear()
     web.onState!(false) // 웹 음성의 비동기 end가 안경 마이크가 열린 뒤에 도착
+    expect(view.setMic).not.toHaveBeenCalled()
     expect(mic.listening).toBe(true)
     mic.receive({ audioEvent: { audioPcm: new Uint8Array(2) } } as never)
     expect(g2Receive).toHaveBeenCalledTimes(1)
     delete (globalThis as Record<string, unknown>).__g2simSpeech
+  })
+
+  it('브라우저 음성을 끄면 늦게 온 end에 꺼짐으로 표시한다', async () => {
+    const view = { setMic: vi.fn() }
+    const stopped = vi.fn()
+    const mic = createMicController({ hear() {}, submit() {} }, view, { ...diag, stopped } as never)
+    await mic.toggle()
+    expect(view.setMic.mock.lastCall![0]).toBe(true)
+    await mic.toggle()
+    web.onState!(false)
+    expect(view.setMic.mock.lastCall).toEqual([false, ''])
+    expect(stopped).toHaveBeenCalledTimes(1)
   })
 
   it('대화가 바뀌면 모든 경로의 하던 말을 버린다', () => {
