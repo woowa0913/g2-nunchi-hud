@@ -1,5 +1,9 @@
 # 눈치코치 (Nunchi Coach)
 
+[![눈치코치 1분 광고 v5](https://img.youtube.com/vi/4iOoPAiREns/maxresdefault.jpg)](https://youtu.be/4iOoPAiREns)
+
+▶ [1분 광고 v5 보기](https://youtu.be/4iOoPAiREns)
+
 ## 소개 영상
 
 [![소개 영상 대표 장면: 연인 모드 안경 화면에 '칭찬을 기다리는 중'과 추천 답 3개가 뜬 모습](docs/media/nunchi-coach-ad_v3-thumb.jpg)](docs/media/nunchi-coach-ads_v3-v4.mp4)
