@@ -1,0 +1,50 @@
+// 기록한 대화를 심판 없이 셀 수 있는 숫자로 줄인다.
+import type { CapturedConversation, CapturedTurn } from '../src/capture/format'
+import { suggestionOf } from '../src/hud/conversation'
+import type { NuanceResult } from '../src/services/nuanceEngine'
+
+export interface Summary {
+  heard: number
+  unsure: number
+  /** 추천이 안경에 뜬 문장 수 */
+  shown: number
+  /** 그중 추천을 실제로 말한 수 */
+  used: number
+  /** AI를 불렀지만 룰이 대신 답한 문장 수 */
+  aiFailed: number
+  /** 첫 답이 뜰 때까지 걸린 시간의 중앙값 */
+  medianFirstShownMs: number | null
+}
+
+export function summarize({ turns }: CapturedConversation): Summary {
+  const firstShown = turns.map(firstShownMs).filter(ms => ms !== null).sort((a, b) => a - b)
+  return {
+    heard: turns.length,
+    unsure: turns.filter(turn => turn.decision?.speaker === 'unsure').length,
+    shown: firstShown.length,
+    used: usedReplies(turns).size,
+    aiFailed: turns.filter(turn => turn.answers.some(answer => answer.result.aiFailed)).length,
+    medianFirstShownMs: firstShown.length ? firstShown[Math.ceil(firstShown.length / 2) - 1] : null,
+  }
+}
+
+/** 추천이 떴던 문장 번호 → 착용자가 말한 추천 번호. 내 말은 바로 앞에 떠 있던 추천과 짝짓는다 */
+export function usedReplies(turns: CapturedTurn[]): Map<number, number> {
+  const used = new Map<number, number>()
+  let onScreen = -1
+  for (const [i, turn] of turns.entries()) {
+    if (turn.decision?.by === 'reply' && turn.decision.replyIndex !== undefined && onScreen >= 0) used.set(onScreen, turn.decision.replyIndex)
+    if (firstShownMs(turn) !== null) onScreen = i
+  }
+  return used
+}
+
+export function repliesOf(result: NuanceResult): string[] {
+  const suggestion = suggestionOf(result)
+  return suggestion?.kind === 'choices' ? suggestion.items : suggestion ? [suggestion.text] : []
+}
+
+function firstShownMs(turn: CapturedTurn): number | null {
+  const times = turn.answers.map(answer => answer.shownMs).filter(ms => ms !== null)
+  return times.length ? Math.min(...times) : null
+}

@@ -9,7 +9,8 @@ import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
 import { createGlassesPage } from './glasses/render'
 import { createConversationPresenter } from './hud/conversation'
-import { createController, type HudState, type HudView } from './hud/controller'
+import { createController, type ControllerDeps, type HudState, type HudView } from './hud/controller'
+import type { SpeechMeta } from './hud/speaker'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
 
@@ -31,21 +32,32 @@ const chat = createConversationPresenter((frame, state) => {
   glasses?.render(frame)
 })
 
+// 평가용 대화 기록은 개발 서버에만 있다. 빌드에서는 이 분기가 통째로 빠져 기록 코드가 들어가지 않는다
+const capture = import.meta.env.DEV
+  ? (await import('./capture/liveCapture')).createLiveCapture({
+      conversation: () => flow?.screen === 'chat' ? { mode: flow.mode.mode, label: flow.mode.label, demo: flow.mode.demo, engine: LLM_ON ? LLM_LABEL : '룰' } : null,
+    })
+  : null
+
+const decodeForEntry: ControllerDeps['decode'] = (transcript, mode, context, extra) =>
+  flow?.mode.decode?.(transcript, mode, context, extra) ??
+  // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
+  decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly })
+
 const controller = createController({
   calib: () => calib,
   // 데모는 맥 스피커 하나에서 두 역할이 나와 음량 차이가 없다 → 추천 일치만 내 말
   speakerPolicy: () => (flow?.mode.demo ? 'replyOnly' : 'full'),
-  // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
-  decode: (transcript, mode, context, extra) =>
-    flow?.mode.decode?.(transcript, mode, context, extra) ??
-    decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly }),
+  decode: capture ? capture.decoding(decodeForEntry) : decodeForEntry,
   onSpeaker: decision => {
+    capture?.decided(decision)
     diag.speaker(decision.speaker)
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
   },
   render: (view: HudView, state: HudState) => {
     if (inMenu()) return // 모드 선택 화면이 떠 있는 동안 대화 화면을 그리지 않는다
     chat.update(view, state)
+    capture?.rendered(state)
     // AI를 켰는데 응답이 없어 룰로 해석했으면(게이트웨이 접속 불가·시간 초과) 상태 표시도 사실대로 바꾼다.
     if (LLM_ON && state.result) {
       const ok = state.result.source === 'llm'
@@ -73,9 +85,14 @@ const controller = createController({
   },
 })
 
+function submitHeard(text: string, meta?: SpeechMeta) {
+  capture?.heard(text, meta)
+  void controller.submit(text, meta)
+}
+
 // 말 → 대화 줄(실시간) → 문장 확정 시 디코딩. 경로(G2 안경 마이크 / SDK 폰 마이크 / 웹 음성)는 micController가 고른다.
 const mic = createMicController(
-  { hear: t => controller.hear(t), submit: (t, meta) => void controller.submit(t, meta) },
+  { hear: t => controller.hear(t), submit: submitHeard },
   { setMic(listening, note, disabled) {
     setMic(listening, note, disabled)
     const status = listening ? (note.includes('모델 준비') ? '준비 중' : '듣는 중') : '마이크 꺼짐'
@@ -88,6 +105,7 @@ const mic = createMicController(
 startDiagPainter(diag, () => {}, setDiag)
 
 function newConversation() {
+  capture?.leaveChat()
   controller.newConversation()
   setStatus('새 대화 시작 · 문맥 비움', 'ok')
 }
@@ -116,11 +134,15 @@ async function waitMicReady() {
 warmRelay(RELAY_BASE, RELAY_CODE)
 flow = createAppFlow({
   controller,
-  onEnterChat: () => warmRelay(RELAY_BASE, RELAY_CODE),
+  onEnterChat: () => {
+    warmRelay(RELAY_BASE, RELAY_CODE)
+    capture?.enterChat()
+  },
   mic,
   demo,
   scroll: chat.scroll,
   showMenu: view => {
+    capture?.leaveChat()
     chat.reset()
     renderPreview(view, controller.state)
     glasses?.render(view)
@@ -145,11 +167,12 @@ mountUi({
   onMode: () => void appFlow.handle('down'),
   onUp: () => void appFlow.handle('up'),
   onBack: () => void appFlow.handle('double'),
-  onSubmit: text => { if (!inMenu()) void controller.submit(text) },
+  onSubmit: text => { if (!inMenu()) submitHeard(text) },
   onReset: newConversation,
   onMic: () => void appFlow.handle('mic'),
   onMicSource: prefer => void mic.setPrefer(prefer),
 })
+capture?.mount(document.querySelector('#demo-mode')!.parentElement!)
 mountCalib(document.querySelector('#mic-diag')!, next => (calib = next))
 appFlow.start()
 

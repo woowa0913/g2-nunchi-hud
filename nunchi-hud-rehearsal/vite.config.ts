@@ -1,5 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { conversationCaptures } from './scripts/captureServer'
 import { GATEWAY_TIMEOUT_MS } from './src/services/nuanceEngine'
 
 // 음성 모델(public/voice, git 제외)이 없으면 개발 서버가 index.html을 HTTP 200으로 대신 돌려줘
@@ -50,7 +52,7 @@ export default defineConfig(({ mode, command }) => {
   }
   const target = enabled ? new URL(apiUrl) : null
   return {
-    plugins: [voiceModel()],
+    plugins: [voiceModel(), conversationCaptures(fileURLToPath(new URL('../captures', import.meta.url)))],
     server: {
       // AI 프록시가 켜져 있으면 이 PC에서만 접속을 받는다. 같은 와이파이의 다른 기기가 /llm을 통해 키를 빌려 쓰지 못하게 한다.
       host: enabled ? 'localhost' : true,

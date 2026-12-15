@@ -1,0 +1,31 @@
+:root { color-scheme: dark; --line: #3e3e3e; --dim: #a7a7a7; --glasses: #3cfa44; --warn: #ffb020; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #232323; color: #e5e5e5; font: 16px/1.5 -apple-system, 'Apple SD Gothic Neo', system-ui, sans-serif; }
+header { padding: 20px 24px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 20px; }
+header p, .dim { margin: 4px 0 0; color: var(--dim); font-size: 14px; }
+.layout { display: grid; grid-template-columns: 260px minmax(0, 760px); gap: 24px; padding: 24px; }
+button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+nav button { display: block; width: 100%; margin-bottom: 8px; text-align: left; }
+nav button[aria-current='true'] { border-color: var(--glasses); }
+nav small { display: block; color: var(--dim); }
+.heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+h2 { margin: 0; font-size: 18px; }
+.numbers { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 16px 0 24px; }
+.numbers div { display: flex; flex-direction: column-reverse; }
+.numbers dt { color: var(--dim); font-size: 13px; }
+.numbers dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+ol { list-style: none; margin: 0; padding: 0; }
+.turn { margin-bottom: 20px; max-width: 88%; }
+.turn.me { margin-left: auto; text-align: right; }
+.said { display: inline-block; margin: 2px 0; padding: 8px 12px; border-radius: 10px; background: #343434; text-align: left; }
+.me .said { background: #2c4a63; }
+.unsure .said { outline: 1px dashed var(--warn); }
+.answer { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: #000; color: var(--glasses); text-align: left; }
+.answer.hidden-answer { opacity: 0.6; }
+.answer p { margin: 0; }
+.answer ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.answer .used { font-weight: 700; }
+.warn { color: var(--warn); }
+@media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }

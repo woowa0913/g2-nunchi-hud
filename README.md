@@ -48,6 +48,8 @@ nunchi-hud-rehearsal/    ★ 실제로 돌아가는 G2 앱 (Vite + TypeScript + 
   src/ui.ts              폰(WebView) 화면: 미리보기, 텍스트 입력, 마이크
   src/asr/               마이크 경로 선택(route.ts·micController.ts), G2 안경 마이크 + 폰 안 Whisper 받아쓰기(g2Mic.ts·segmenter.ts·localWhisper.ts·whisper.worker.ts), 웹 음성(browserSpeech.ts)
   public/voice/          Whisper 모델(npm run model로 받음, git 제외)과 라이선스
+  src/capture/           평가용 대화 기록(개발 서버 전용, 배포 빌드에는 없음)
+  replay/                기록한 대화 다시 보기 화면(개발 서버 전용)
   tests/                 엔진·마이크 분할·경로·입력 단위 테스트 (vitest)
   test/simulator/        공식 시뮬레이터 G2 마이크 시험 페이지(제품 빌드 제외)
   store/                 24×24 아이콘(make_icon.py), 스토어 문구, 시뮬레이터 스크린샷
@@ -90,6 +92,16 @@ npm run corpus -- --engine rules --judge off
 - 안경 맨 아래 줄은 **마이크 진단**입니다(아래 '마이크' 참고). Even Hub 문서 점검표는 [docs/evenhub-compliance.md](docs/evenhub-compliance.md).
 - 폰 화면 입력창 = 직접 문장 해석, [마이크 듣기 시작] = 아래 '마이크' 참고
 - 실기기 테스트: `npx evenhub qr --url http://<맥 IP>:5173`
+
+### 실제 대화 기록·다시 보기 (개발 서버 전용)
+
+`npm run dev`로 연 폰 화면에서 "이 대화를 평가용으로 기록(개발용)"을 켜면 그 대화 하나만 기록합니다. 대화가 끝나면 꺼집니다. 상대에게 먼저 알리고 켜세요.
+
+- 남기는 것: 들은 글자, 화자 판정과 근거, 음량·쉼, 빠른 답과 최종 답이 온 시간·뜬 시간, 말한 추천. 소리는 남기지 않습니다
+- 맥의 `captures/`(git 제외)에 저장하고, 같은 맥의 `http://localhost:5173/replay/`에서 보고 지웁니다. 같은 와이파이의 다른 기기는 읽을 수 없습니다
+  (G2 Simulator로 띄우면 시뮬레이터 캐시 안의 `captures/`에 따로 저장됩니다)
+- `.env`의 `LLM_*` 게이트웨이를 켜면 개발 서버가 맥에서만 열려 폰으로는 기록할 수 없습니다
+- 기록한 대화는 저장소나 시험에 넣지 않습니다. 문제를 찾으면 지어낸 문장을 `tests/corpus/dialogues.ts`에 적습니다
 
 ### 마이크 (키 없음)
 

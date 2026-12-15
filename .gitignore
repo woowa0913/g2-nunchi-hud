@@ -7,3 +7,6 @@ dist/
 __MACOSX/
 *.ehpk
 .vercel
+
+# 개발 서버가 저장하는 평가용 대화 기록(다른 사람의 말이 들어 있다)
+/captures/

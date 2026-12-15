@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tests/corpus", "scripts/evaluation"]
+  "include": ["src", "tests/corpus", "scripts/evaluation", "replay"]
 }
