@@ -15,8 +15,8 @@ interface Tally {
   mode: Mode
   variant?: string
   startedAt: number
-  /** 마지막 문장이 확정된 때 */
-  heardAt: number
+  /** 문장마다 확정된 때 */
+  heardAt: number[]
   /** 상대 말마다 답이 뜨기까지 걸린 시간 */
   answerMs: number[]
   said: number
@@ -30,17 +30,17 @@ export function createRecap(now: () => number = () => performance.now()) {
   return {
     /** 새 대화를 시작할 때. 앞에서 센 것은 버린다 */
     begin({ mode, variant }: Pick<Tally, 'mode' | 'variant'>) {
-      tally = { mode, variant, startedAt: now(), heardAt: now(), answerMs: [], said: 0, replyWaiting: false }
+      tally = { mode, variant, startedAt: now(), heardAt: [], answerMs: [], said: 0, replyWaiting: false }
     },
     /** 문장이 확정됐을 때. controller.submit보다 먼저 부른다 */
     heard() {
-      if (tally) tally.heardAt = now()
+      tally?.heardAt.push(now())
     },
-    /** 상대 말로 정해지는 순간 새 답이 화면에 뜬다. 탭 예시는 화자를 정하지 않아 세지 않는다 */
-    decided({ speaker, by }: SpeakerDecision) {
+    /** 상대 말로 정해지는 순간 새 답이 화면에 뜬다. newer = 그 말 뒤에 확정된 문장 수. 탭 예시는 화자를 정하지 않아 세지 않는다 */
+    decided({ speaker, by }: SpeakerDecision, newer = 0) {
       if (!tally) return
       if (speaker === 'other') {
-        tally.answerMs.push(now() - tally.heardAt)
+        tally.answerMs.push(now() - tally.heardAt.at(-1 - newer)!)
         tally.replyWaiting = true
       } else if (by === 'reply' && tally.replyWaiting) {
         tally.said++

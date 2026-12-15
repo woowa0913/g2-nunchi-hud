@@ -42,7 +42,7 @@ describe('예시 대화', () => {
   it('추천을 읽은 말은 그때 떠 있던 추천과 글자가 같다', async () => {
     for (const { turns } of await createSampleSource(now).list()) {
       const spoken = turns.filter(turn => turn.decision?.by === 'reply').map(turn => turn.text)
-      const shown = [...usedReplies(turns)].map(([i, reply]) => repliesOf(turns[i].answers.filter(answer => answer.shownMs !== null).at(-1)!.result)[reply])
+      const shown = [...usedReplies(turns)].map(([i, { answer, reply }]) => repliesOf(turns[i].answers[answer].result)[reply])
       expect(shown).toEqual(spoken)
     }
   })

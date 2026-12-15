@@ -50,7 +50,25 @@ describe('대화 기록기', () => {
     expect(turns[0]).toMatchObject({ heardMs: 5000, text: '가나다', decision: { speaker: 'other' } })
     expect(turns[0].answers.map(({ step, shownMs, result }) => [step, shownMs, result.signal])).toEqual([['early', 700, '빠른'], ['final', 1500, '다듬은']])
     expect(turns[1]).toMatchObject({ text: '조금 더 생각해 볼게요', decision: { speaker: 'me', by: 'reply', replyIndex: 1 }, answers: [] })
-    expect([...usedReplies(turns)]).toEqual([[0, 1]])
+    expect([...usedReplies(turns)]).toEqual([[0, { answer: 1, reply: 1 }]])
+  })
+
+  it('내가 말하는 동안 온 답은 그 답을 부른 상대 말에 남기고, 그 전에 읽은 추천은 앞 답에 남긴다', async () => {
+    let finish: (result: NuanceResult) => void = () => {}
+    const before = answer({ replies: ['먼저 떠 있던 답', '둘째 자리 문장', '셋째 자리 글귀'] })
+    const session = recordedController(text => (text === '가나다' ? Promise.resolve(before) : new Promise(resolve => { finish = resolve })))
+    await session.say('가나다')
+    session.wait(1000)
+    const late = session.say('라마바')
+    session.wait(1000)
+    await session.say('먼저 떠 있던 답')
+    session.wait(1000)
+    finish(answer())
+    await late
+    const { turns } = await session.saved()
+    expect(turns.map(({ decision }) => decision?.speaker)).toEqual(['other', 'other', 'me'])
+    expect(turns[1].answers.map(({ shownMs }) => shownMs)).toEqual([2000])
+    expect([...usedReplies(turns)]).toEqual([[0, { answer: 0, reply: 0 }]])
   })
 
   it('다음 말이 먼저 시작돼 화면에 못 뜬 답은 안 뜬 것으로 남긴다', async () => {
@@ -284,10 +302,10 @@ describe('저장한 대화 읽기', () => {
       { ...base, decision: other, answers: [shown(1200, { aiFailed: true, source: 'rule' })], judgment: { ...judgment(0), verdicts: { meaning: true } } },
       { ...base, decision: other, answers: [shown(500)], judgment: { ...judgment(0), verdicts: { meaning: true } } },
     ]
-    const conversation: StoredConversation = { ...header, turns: turns.map((turn, index) => ({ ...turn, index, reviews: index === 0 ? { polite: false } : {} })) }
+    const conversation: StoredConversation = { ...header, turns: turns.map((turn, index) => ({ ...turn, index, heardMs: index * 10000, reviews: index === 0 ? { polite: false } : {} })) }
     expect(summarize([conversation])).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiAsked: 4, aiFailed: 1, medianFirstShownMs: 500, judged: 3, passed: 2, score: 67 })
     expect(summarize([{ ...conversation, turns: conversation.turns.map(turn => ({ ...turn, judgment: undefined })) }])).toMatchObject({ judged: 0, score: null })
-    expect([...usedReplies(conversation.turns)]).toEqual([[0, 2]])
+    expect([...usedReplies(conversation.turns)]).toEqual([[0, { answer: 1, reply: 2 }]])
     expect(findings([conversation]).map(({ turn, criterion, right }) => [turn.index, criterion, right])).toEqual([[0, 'tone', undefined], [0, 'polite', false]])
   })
 })

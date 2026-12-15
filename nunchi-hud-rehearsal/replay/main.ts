@@ -190,7 +190,7 @@ function timeline(turns: StoredTurn[]) {
   const box = element('ol')
   box.append(...turns.map((turn, i) => {
     const item = element('li', `turn ${turn.decision?.speaker ?? 'unsure'}`)
-    item.append(element('div', 'dim', about(turn)), element('div', 'said', turn.text), ...turn.answers.map(answer => answerCard(answer, used.get(i))))
+    item.append(element('div', 'dim', about(turn)), element('div', 'said', turn.text), ...turn.answers.map((answer, at) => answerCard(answer, used.get(i)?.answer === at ? used.get(i)!.reply : undefined)))
     if (turn.judgment) item.append(verdict(turn))
     return item
   }))

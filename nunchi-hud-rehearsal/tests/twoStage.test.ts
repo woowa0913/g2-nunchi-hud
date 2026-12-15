@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildView, createController, type HudState, type HudView } from '../src/hud/controller'
+import type { SpeakerDecision, SpeechMeta } from '../src/hud/speaker'
 import { decodeByRule, decodeNuance, type NuanceResult } from '../src/services/nuanceEngine'
 
 const llmJson = (signal: string, replies: string[], speaker = 'other') => ({
@@ -78,6 +79,100 @@ describe('컨트롤러: 분석 중 → 빠른 답 → 다듬은 답', () => {
     const result = { ...decodeByRule('아, 네… 한번 생각해 볼게요.', 'WORK'), aiFailed: true }
     const view = buildView({ mode: 'WORK', utterance: 'x', live: '', history: [], context: [], result, notice: null, demoIndex: -1 })
     expect(view.top).toMatch(/^AI 응답 없음 · /)
+  })
+})
+
+describe('컨트롤러: 말이 겹칠 때의 추천', () => {
+  const ai = (replies: string[], over: Partial<NuanceResult> = {}): NuanceResult => ({ ...decodeByRule('가나다', 'WORK'), source: 'llm', speaker: 'other', replies, ...over })
+  const OLD = ai(['앞선 첫째 답', '지난번 둘째 줄', '이전의 셋째'])
+  const NEW = ai(['새로운 첫째 답', '이번엔 둘째 줄', '방금 온 셋째'])
+  const REFINED = ai(['다듬어 고친 하나', '매끈한 문장 둘', '정돈된 말 셋'], { styles: ['pro', 'pro', 'pro'] })
+  const MINE = ai(['무시할 답'], { speaker: 'me' })
+  const level = (dbfs: number): SpeechMeta => ({ dbfs, gapMs: 500 })
+  const me = level(-20), other = level(-50), unclear = level(-36)
+
+  /** 문장마다 해석을 손으로 끝낸다 */
+  function talk() {
+    const asked: Array<{ early(r: NuanceResult): void; finish(r: NuanceResult): Promise<void> }> = []
+    const decisions: Array<[SpeakerDecision, number]> = []
+    const controller = createController({
+      render: () => {},
+      onSpeaker: (decision, newer) => decisions.push([decision, newer]),
+      decode: (_t, _m, _c, extra) => new Promise(resolve => asked.push({
+        early: r => extra!.onEarly!(r),
+        finish: async r => { resolve(r); await new Promise(done => setTimeout(done, 0)) },
+      })),
+    })
+    controller.enter('WORK', false)
+    return { controller, asked, decisions, say: (text: string, meta?: SpeechMeta) => void controller.submit(text, meta), replies: () => controller.state.result?.replies }
+  }
+
+  it('답이 오기 전에 내가 짧게 말해도 상대 말의 답을 띄우고, 마지막 말은 내 말로 둔다', async () => {
+    const { controller, asked, decisions, say, replies } = talk()
+    say('첫 질문', other)
+    await asked[0].finish(OLD)
+    say('다음 질문', other)
+    say('네네', me)
+    await asked[2].finish(MINE)
+    expect(replies()).toEqual(OLD.replies)
+    await asked[1].finish(NEW)
+    expect(replies()).toEqual(NEW.replies)
+    expect(controller.state).toMatchObject({ utterance: '다음 질문', heardText: '네네', heardWho: 'me', analyzing: false })
+    expect(controller.state.context.map(({ text }) => text)).toEqual(['첫 질문'])
+    expect(decisions.map(([{ speaker }, newer]) => [speaker, newer])).toEqual([['other', 0], ['me', 0], ['other', 1]])
+  })
+
+  it('뒤의 말이 누구 말인지 정해질 때까지 앞 답을 미루고, 내 말이면 그때 다듬은 답으로 띄운다', async () => {
+    const { asked, say, replies } = talk()
+    say('질문', other)
+    say('네네') // 음량이 없으면 화자가 정해질 때까지 상대 말로 본다
+    asked[0].early(NEW)
+    await asked[0].finish(REFINED)
+    expect(replies()).toBeUndefined()
+    await asked[1].finish(MINE)
+    expect(replies()).toEqual(REFINED.replies)
+  })
+
+  it('뒤의 말도 상대 말이면 앞 답은 먼저 와도 나중에 와도 띄우지 않는다', async () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const { asked, decisions, say, replies } = talk()
+      say('앞 질문', other)
+      say('뒤 질문', other)
+      for (const i of order) await asked[i].finish([OLD, NEW][i])
+      expect(replies()).toEqual(NEW.replies)
+      expect(decisions).toHaveLength(1)
+    }
+  })
+
+  it('새 대화나 탭 예시 뒤에는 지난 대화의 답을 띄우지 않는다', async () => {
+    const { controller, asked, say, replies } = talk()
+    say('질문', other)
+    say('네네', me)
+    controller.newConversation()
+    await asked[0].finish(OLD)
+    await asked[1].finish(MINE)
+    expect(replies()).toBeUndefined()
+  })
+
+  it('미뤄 둔 답을 새 대화로 넘기지 않는다', async () => {
+    const { controller, asked, say, replies } = talk()
+    say('질문', other)
+    say('뒤 질문', other)
+    await asked[0].finish(OLD)
+    controller.newConversation()
+    say('제가 먼저 말할게요', me)
+    await asked[2].finish(MINE)
+    expect(replies()).toBeUndefined()
+  })
+
+  it('추천을 이미 말했으면 늦게 온 다듬은 답으로 바꾸지 않는다', async () => {
+    const { controller, asked, say, replies } = talk()
+    say('질문', other)
+    asked[0].early(NEW)
+    say(NEW.replies[0], me)
+    await asked[0].finish(REFINED)
+    expect(replies()).toEqual(NEW.replies)
+    expect(controller.state.selected).toBe(0)
   })
 })
 

@@ -10,7 +10,7 @@ const now = new Date(2000, 0, 31, 12)
 function turn(index: number, { passes, shownMs = 1000, failed = false }: { passes?: boolean; shownMs?: number; failed?: boolean } = {}): StoredTurn {
   const result = { ...decodeByRule('가나다', 'WORK'), source: failed ? 'rule' as const : 'llm' as const, aiFailed: failed }
   return {
-    index, heardMs: 0, text: '가나다', dbfs: null, gapMs: null, decision: { speaker: 'other', by: 'llm' }, reviews: {},
+    index, heardMs: index * 10000, text: '가나다', dbfs: null, gapMs: null, decision: { speaker: 'other', by: 'llm' }, reviews: {},
     answers: [{ step: 'final', arrivedMs: shownMs, shownMs, result }],
     judgment: passes === undefined ? undefined : { answer: 0, model: '시험', verdicts: { meaning: passes }, reason: '' },
   }
@@ -42,7 +42,7 @@ describe('주별 흐름', () => {
     const said: StoredTurn = { ...turn(0), answers: [], decision: { speaker: 'me', by: 'reply', replyIndex: 0 } }
     const [apart] = work([conversation(now, [turn(0)]), conversation(now, [said])])
     expect(METRICS.used.value(apart!.summary)).toBe(0)
-    const [together] = work([conversation(now, [turn(0), { ...said, index: 1 }]), conversation(now, [turn(0)])])
+    const [together] = work([conversation(now, [turn(0), { ...said, index: 1, heardMs: 10000 }]), conversation(now, [turn(0)])])
     expect(METRICS.used.value(together!.summary)).toBe(50)
   })
 

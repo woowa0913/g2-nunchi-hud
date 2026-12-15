@@ -66,7 +66,7 @@ export function createLiveCapture({ conversation, fetchImpl = (...input) => fetc
     },
     heard: (text: string, meta?: SpeechMeta) => { if (text.trim()) recorder?.heard(text, meta) },
     decoding: (decode: ControllerDeps['decode']): ControllerDeps['decode'] => (...input) => (recorder ? recorder.decoding(decode) : decode)(...input),
-    decided: (decision: SpeakerDecision) => recorder?.decided(decision),
+    decided: (decision: SpeakerDecision, newer: number) => recorder?.decided(decision, newer),
     rendered: (state: HudState) => recorder?.rendered(state),
   }
 }

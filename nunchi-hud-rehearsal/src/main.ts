@@ -53,9 +53,9 @@ const controller = createController({
   // 데모는 맥 스피커 하나에서 두 역할이 나와 음량 차이가 없다 → 추천 일치만 내 말
   speakerPolicy: () => (flow?.mode.demo ? 'replyOnly' : 'full'),
   decode: capture ? capture.decoding(decodeForEntry) : decodeForEntry,
-  onSpeaker: decision => {
-    capture?.decided(decision)
-    recap.decided(decision)
+  onSpeaker: (decision, newer) => {
+    capture?.decided(decision, newer)
+    recap.decided(decision, newer)
     diag.speaker(decision.speaker)
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
   },

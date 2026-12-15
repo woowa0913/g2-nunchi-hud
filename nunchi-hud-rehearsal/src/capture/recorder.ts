@@ -55,8 +55,9 @@ export function createRecorder(header: CaptureHeader, send: (record: CaptureReco
       }
     },
 
-    decided(decision: SpeakerDecision) {
-      const turn = turns.at(-1)
+    /** newer = 그 말 뒤에 확정된 문장 수 */
+    decided(decision: SpeakerDecision, newer: number) {
+      const turn = turns.at(-1 - newer)
       if (!turn) return
       turn.decision = decision
       touch(turn)
@@ -64,12 +65,12 @@ export function createRecorder(header: CaptureHeader, send: (record: CaptureReco
 
     /** 화면을 그릴 때마다. 실제로 뜬 답만 뜬 시간을 적는다 */
     rendered(state: Pick<HudState, 'result'>) {
-      const turn = turns.at(-1)
-      if (!turn) return
-      for (const answer of turn.answers) {
-        if (answer.shownMs !== null || answer.result !== state.result) continue
-        answer.shownMs = Math.round(now() - startedAt - turn.heardMs)
-        touch(turn)
+      for (const turn of turns) {
+        for (const answer of turn.answers) {
+          if (answer.shownMs !== null || answer.result !== state.result) continue
+          answer.shownMs = Math.round(now() - startedAt - turn.heardMs)
+          touch(turn)
+        }
       }
     },
 

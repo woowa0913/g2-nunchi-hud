@@ -158,8 +158,8 @@ export interface ControllerDeps {
   render: (view: HudView, state: HudState) => void
   /** context = 현재 발화보다 앞선 대화(오래된 것부터). LLM이 연결됐을 때만 분석에 쓰인다 */
   decode: (transcript: string, mode: Mode, context: ContextTurn[], extra?: DecodeExtra) => Promise<NuanceResult>
-  /** 화자를 정할 때마다(진단 줄 숫자용) */
-  onSpeaker?: (decision: SpeakerDecision, text: string) => void
+  /** 화자를 정할 때마다. newer = 그 말 뒤에 확정된 문장 수(늦게 온 답이 뜰 때만 0보다 크다) */
+  onSpeaker?: (decision: SpeakerDecision, newer: number) => void
   /**
    * 'full'(기본): 추천 일치 → AI → 음량. 'replyOnly': 추천 일치만 내 말, 나머지는 상대(데모 모드 —
    * 맥 스피커 한 곳에서 두 역할이 나와 음량 차이가 없고, AI가 상대 대사를 내 말로 볼 수 있다)
@@ -215,6 +215,21 @@ export function buildView(state: HudState): HudView {
   }
 }
 
+/** 들은 문장 하나. 해석이 끝날 때까지 들고 다닌다 */
+interface Utterance {
+  text: string
+  turn: ContextTurn
+  context: ContextTurn[]
+  /** 문장 번호(seq) */
+  mine: number
+}
+
+interface Answer {
+  to: Utterance
+  decision: SpeakerDecision
+  result: NuanceResult
+}
+
 export function createController(deps: ControllerDeps) {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = deps.clearTimer ?? (id => clearTimeout(id as ReturnType<typeof setTimeout>))
@@ -229,6 +244,16 @@ export function createController(deps: ControllerDeps) {
     state.speakerNote = null
   }
   let seq = 0
+  /** 이 번호까지의 문장은 지난 대화나 탭 예시 앞의 말이다 */
+  let droppedUpTo = 0
+  /** 화면의 추천이 답하는 문장. 탭 예시·새 대화면 null */
+  let answered: Utterance | null = null
+  /** 뒤에 온 말이 상대 말인지 아직 몰라 띄우지 않은 답 */
+  let held: Answer | null = null
+  function clearAnswers() {
+    droppedUpTo = ++seq // 진행 중인 해석 결과는 버린다
+    answered = held = null
+  }
   let noticeTimer: unknown = null
   /** 회사 모드 코치(상대·자리·답변 유형). 다른 모드는 null이라 예전과 같다 */
   let coach: WorkCoach | null = null
@@ -254,7 +279,8 @@ export function createController(deps: ControllerDeps) {
   }
 
   async function decodeCurrent() {
-    const mine = ++seq
+    clearAnswers()
+    const mine = seq
     if (!state.utterance) {
       state.result = null
       paint()
@@ -308,7 +334,7 @@ export function createController(deps: ControllerDeps) {
     enter(mode: Mode, demo: boolean, variant?: string) {
       state.variant = variant
       clearNotice()
-      ++seq
+      clearAnswers()
       state.mode = mode
       state.demo = demo
       state.history = []
@@ -323,7 +349,7 @@ export function createController(deps: ControllerDeps) {
     /** 새 대화: 문맥과 화면의 지난 말을 비우고 첫 화면으로 돌아간다. 모드는 그대로 둔다. */
     newConversation() {
       clearNotice()
-      ++seq // 진행 중인 디코딩 결과는 버린다
+      clearAnswers()
       state.history = []
       state.context = []
       resetCoach()
@@ -340,7 +366,8 @@ export function createController(deps: ControllerDeps) {
       resetCoach()
       state.notice = modeNotice(state.mode)
       paint()
-      const mine = ++seq
+      clearAnswers()
+      const mine = seq
       let pending = Boolean(state.utterance)
       noticeTimer = setTimer(() => {
         noticeTimer = null
@@ -377,18 +404,15 @@ export function createController(deps: ControllerDeps) {
       if (!trimmed) return
       clearNotice()
       state.live = ''
-      const suggestion = state.result?.suggestion
-      const shownReplies = suggestion?.kind === 'choices' ? suggestion.items
-        : suggestion?.kind === 'message' ? [suggestion.text] : state.result?.replies ?? []
-      const replyMatch = matchReply(trimmed, shownReplies)
+      const replyMatch = matchReply(trimmed, shownReplies(state.result))
       const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
       const level = replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
       const limit = contextLimit(state.mode)
       const context = rollingWindow(state.history, limit)
       state.history = rollingWindow([...state.history, turn], limit + 1)
-      if (replyMatch) return settle(decideSpeaker({ replyMatch, level }), trimmed, turn, null, ++seq)
-      const mine = ++seq
+      const heard: Utterance = { text: trimmed, turn, context, mine: ++seq }
+      if (replyMatch) return settle(heard, decideSpeaker({ replyMatch, level }), null)
       state.analyzing = true
       paint()
       let settled = false
@@ -398,46 +422,82 @@ export function createController(deps: ControllerDeps) {
       }
       // 빠른 답이 먼저 오면 그것으로 화자를 정하고 바로 띄운다. 다듬은 답은 상대 말일 때만 추천을 바꾼다
       const onEarly = (early: NuanceResult) => {
-        if (mine !== seq || settled) return
+        if (dropped(heard) || settled) return
         settled = true
-        settle(decide(early), trimmed, turn, early, mine)
+        settle(heard, decide(early), early)
       }
       const ctx = coach?.request()
-      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies, onEarly, ...(ctx ? { ctx } : {}) })
-      if (mine !== seq) return
-      coach?.absorb(result.work)
-      if (!settled) return settle(decide(result), trimmed, turn, result, mine)
-      if (state.heardWho === 'other' && state.utterance === trimmed && !result.aiFailed) {
-        state.result = result
-        paint()
-      }
+      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies: shownReplies(state.result), onEarly, ...(ctx ? { ctx } : {}) })
+      if (dropped(heard)) return
+      if (heard.mine === seq) coach?.absorb(result.work)
+      if (!settled) return settle(heard, decide(result), result)
+      if (!result.aiFailed) refine(heard, result)
     },
   }
 
-  function settle(decision: SpeakerDecision, text: string, turn: ContextTurn, result: NuanceResult | null, mine: number) {
-    if (mine !== seq) return
-    state.analyzing = false
+  /** 화자가 정해졌다. 뒤에 다른 말이 이미 들어왔으면 화면의 '마지막 말'은 건드리지 않는다 */
+  function settle(heard: Utterance, decision: SpeakerDecision, result: NuanceResult | null) {
+    const { text, turn, mine } = heard
+    const latest = mine === seq
     turn.who = decision.speaker
-    deps.onSpeaker?.(decision, text)
-    state.heardWho = decision.speaker
-    state.heardText = text
-    if (decision.speaker === 'other' && result) {
-      coach?.otherTurn()
-      state.context = rollingWindow(state.history.slice(0, -1), contextLimit(state.mode))
-      state.utterance = text
-      state.result = result
-      state.selected = -1
-      state.speakerNote = null
-    } else if (decision.speaker === 'me') {
-      // 내 말은 기록만. 추천 답을 읽었으면 그 줄을 표시한다(회사 모드는 그 답의 유형을 센다)
-      countPick(text, decision.replyIndex)
-      if (decision.replyIndex !== undefined) state.selected = decision.replyIndex
-      state.speakerNote = null
-    } else {
-      state.speakerNote = UNSURE_NOTE
+    if (latest) {
+      state.analyzing = false
+      state.heardWho = decision.speaker
+      state.heardText = text
+      state.speakerNote = decision.speaker === 'unsure' ? UNSURE_NOTE : null
     }
+    if (decision.speaker === 'other' && result) answer({ to: heard, decision, result })
+    else if (latest) {
+      deps.onSpeaker?.(decision, 0)
+      // 내 말은 기록만. 추천 답을 읽었으면 그 줄을 표시한다(회사 모드는 그 답의 유형을 센다)
+      if (decision.speaker === 'me') {
+        countPick(text, decision.replyIndex)
+        if (decision.replyIndex !== undefined) state.selected = decision.replyIndex
+      }
+    }
+    if (decision.speaker !== 'other' && held) answer(held)
     paint()
   }
+
+  /** 상대 말의 답을 띄운다. 뒤에 온 말도 상대 말로 보이면 그 화자가 정해질 때까지 미룬다 */
+  function answer(next: Answer) {
+    const { to, decision, result } = next
+    if (overtaken(to)) {
+      if (!held || held.to.mine <= to.mine) held = next
+      return
+    }
+    held = null
+    deps.onSpeaker?.(decision, seq - to.mine)
+    coach?.otherTurn()
+    state.context = to.context
+    state.utterance = to.text
+    state.result = result
+    state.selected = -1
+    answered = to
+  }
+
+  /** 빠른 답을 다듬은 답으로 바꾼다. 착용자가 이미 추천을 말했으면 그대로 둔다 */
+  function refine(to: Utterance, result: NuanceResult) {
+    if (held?.to === to) held = { ...held, result }
+    if (answered !== to || overtaken(to) || (state.selected ?? -1) >= 0) return
+    state.result = result
+    paint()
+  }
+
+  function dropped({ mine }: Utterance): boolean {
+    return mine <= droppedUpTo
+  }
+
+  function overtaken({ turn }: Utterance): boolean {
+    return state.history.slice(state.history.indexOf(turn) + 1).some(later => later.who === 'other')
+  }
+}
+
+/** 안경에 보이는 추천 문장 */
+function shownReplies(result: NuanceResult | null): string[] {
+  const suggestion = result?.suggestion
+  if (suggestion?.kind === 'choices') return suggestion.items
+  return suggestion ? [suggestion.text] : result?.replies ?? []
 }
 
 export type Controller = ReturnType<typeof createController>

@@ -55,6 +55,18 @@ describe('대화 요약', () => {
     expect(values()).toEqual([String(MIN_HEARD), '0', '0.7초'])
   })
 
+  it('내가 말하는 동안 온 답은 상대 말이 끝난 때부터 잰다', () => {
+    const { recap, pass, values } = setup()
+    for (let i = 0; i < MIN_HEARD; i++) {
+      recap.heard()
+      pass(1000)
+      recap.heard()
+      pass(1000)
+      recap.decided(other, 1)
+    }
+    expect(values()[2]).toBe('2.0초')
+  })
+
   it('짧은 대화는 띄우지 않고, 새 대화는 처음부터 센다', () => {
     const { recap, hear } = setup()
     for (let i = 1; i < MIN_HEARD; i++) hear(other)

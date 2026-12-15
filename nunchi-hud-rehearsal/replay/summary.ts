@@ -58,13 +58,22 @@ export function findings(conversations: StoredConversation[]): Finding[] {
     turn.judgment ? failedCriteria(turn.judgment).map(criterion => ({ conversation, turn, criterion, right: turn.reviews[criterion] })) : []))
 }
 
+export interface UsedReply {
+  /** 몇 번째로 온 답인가 */
+  answer: number
+  /** 그 답의 몇째 줄인가 */
+  reply: number
+}
+
 /** 추천이 떴던 문장 번호 → 착용자가 말한 추천 번호. 내 말은 바로 앞에 떠 있던 추천과 짝짓는다 */
-export function usedReplies(turns: CapturedTurn[]): Map<number, number> {
-  const used = new Map<number, number>()
-  let onScreen = -1
-  for (const [i, turn] of turns.entries()) {
-    if (turn.decision?.by === 'reply' && turn.decision.replyIndex !== undefined && onScreen >= 0) used.set(onScreen, turn.decision.replyIndex)
-    if (firstShownMs(turn) !== null) onScreen = i
+export function usedReplies(turns: CapturedTurn[]): Map<number, UsedReply> {
+  const used = new Map<number, UsedReply>()
+  for (const { decision, heardMs } of turns) {
+    if (decision?.by !== 'reply' || decision.replyIndex === undefined) continue
+    const screens = turns.flatMap((turn, i) => turn.answers.map((answer, at) => ({ i, at, since: answer.shownMs === null ? Infinity : turn.heardMs + answer.shownMs })))
+    const last = screens.filter(({ since }) => since <= heardMs).sort((a, b) => a.since - b.since).at(-1)
+    if (!last) continue
+    used.set(last.i, { answer: last.at, reply: decision.replyIndex })
   }
   return used
 }
