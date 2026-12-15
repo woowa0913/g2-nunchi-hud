@@ -94,7 +94,7 @@ describe('대화 기록기', () => {
     await Promise.all([first, second])
     const { turns } = await session.saved()
     expect(turns.map(turn => turn.answers.map(({ shownMs }) => shownMs))).toEqual([[null], [0]])
-    expect(turns[0].decision).toBeNull()
+    expect(turns.map(({ decision }) => decision?.speaker)).toEqual(['other', 'other'])
   })
 
   it('내 말로 판정돼 화면을 바꾸지 않은 답은 안 뜬 것으로 남긴다', async () => {

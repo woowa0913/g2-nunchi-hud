@@ -11,7 +11,7 @@ import { createGlassesPage } from './glasses/render'
 import { createConversationPresenter } from './hud/conversation'
 import { createRecap } from './hud/recap'
 import { createController, type ControllerDeps, type HudState, type HudView } from './hud/controller'
-import type { SpeechMeta } from './hud/speaker'
+import { expectedSpeaker, type SpeechMeta } from './hud/speaker'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
 
@@ -59,6 +59,7 @@ const controller = createController({
     diag.speaker(decision.speaker)
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
   },
+  onAnswer: recap.answered,
   render: (view: HudView, state: HudState) => {
     if (!inChat()) return // 모드 선택·요약 화면이 떠 있는 동안 대화 화면을 그리지 않는다
     chat.update(view, state)
@@ -100,10 +101,11 @@ function workSnapshot() {
 }
 
 function submitHeard(text: string, meta?: SpeechMeta) {
+  if (!text.trim()) return
   // 시작 질문에 답하지 않고 대화가 시작되면 남은 질문은 건너뛴다(상대·자리는 AI가 대화로 판단)
   flow?.skipAsk()
   capture?.heard(text, meta)
-  recap.heard()
+  recap.heard(expectedSpeaker(meta, appFlow.mode.demo ? null : calib))
   void controller.submit(text, meta)
 }
 

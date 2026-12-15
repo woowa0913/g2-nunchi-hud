@@ -90,6 +90,13 @@ export function matchReply(text: string, replies: string[], threshold = MATCH_TH
   return best
 }
 
+/** 해석이 끝나기 전에 짐작한 화자. calib = 음량으로 가릴 수 없는 대화(데모)면 null */
+export function expectedSpeaker(meta: SpeechMeta | undefined, calib: LevelCalib | null): Speaker {
+  if (meta?.glassesRole) return meta.glassesRole
+  if (meta?.transcriptOnly) return 'unsure'
+  return (calib && classifyByLevel(meta, calib)) ?? 'other'
+}
+
 export interface SpeakerDecision {
   speaker: Speaker
   /** 무엇으로 정했나: reply(추천 일치) · llm · level(음량) · conflict(음량과 LLM이 나↔상대로 엇갈림) · default(정보 없음 → 상대로 봄) */

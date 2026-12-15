@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DIALOGS, backToMenu, poll, speak, startLocal, type Row } from './coach-loop'
-import { ROOT, api, entries, input, lastId, makePcm, pickMic, pngSize, shot, sleep, waitLog } from './lib'
+import { DIALOGS, poll, speak, startLocal, type Row } from './coach-loop'
+import { ROOT, api, backToMenu, entries, input, lastId, makePcm, pickMic, pngSize, shot, sleep, waitLog } from './lib'
 import { ttsPcm } from './tts-cache'
 
 const args = process.argv.slice(2)

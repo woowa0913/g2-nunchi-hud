@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ttsPcm } from './tts-cache'
-import { AUDIO_INPUT, ROOT, api, entries, input, lastId, levelPcm, makePcm, phone, pickMic, pngSize, pollConsole, render, shot, sleep, waitLog } from './lib'
+import { AUDIO_INPUT, ROOT, api, backToMenu, entries, input, lastId, levelPcm, makePcm, phone, pickMic, pngSize, pollConsole, render, shot, sleep, waitLog } from './lib'
 
 const args = process.argv.slice(2)
 const REF = args.includes('--ref') ? args[args.indexOf('--ref') + 1] : '@worktree'
@@ -195,14 +195,6 @@ export async function enterMode(menu: string[], demo = false, mic: 'mac' | 'glas
   // 데모는 맥 스피커로 두 역할을 읽으므로 맥 마이크로 듣는다. 나머지는 가상 장치 → SDK 안경 마이크 → ElevenLabs
   await pickMic(mic)
   await sleep(2500) // 마이크 열고 받아쓰기 연결 미리 받기
-}
-
-export async function backToMenu() {
-  const at = lastId()
-  await input('double_click')
-  const left = await waitLog(/^NUNCHI_SCREEN (menu|recap)/, at)
-  if (left.message.endsWith('recap')) await input('click') // 요약을 닫는다
-  await sleep(1200)
 }
 
 /** 회사 데모 모드로 들어가 앱 데모 대본 say를 끊는다(데모 모드·맥 마이크는 그대로 남는다) */

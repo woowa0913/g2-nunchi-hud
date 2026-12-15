@@ -80,6 +80,15 @@ export async function inputUntil(action: string, seenRe: RegExp, tries = 3): Pro
   throw new Error(`${action} 입력을 앱이 ${tries}번 모두 받지 못함`)
 }
 
+/** 대화를 끝내고 요약을 닫아 모드 선택으로 돌아간다 */
+export async function backToMenu() {
+  const at = lastId()
+  await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
+  const left = await waitLog(/^NUNCHI_SCREEN (menu|recap)/, at) // 시작 질문에서는 요약 없이 돌아간다
+  if (left.message.endsWith('recap')) await inputUntil('click', /^NUNCHI_SCREEN menu/)
+  await sleep(1200)
+}
+
 export async function shot(dir: string, name: string) {
   for (const which of ['glasses', 'webview'] as const) {
     const buf = Buffer.from(await api<ArrayBuffer>(RAW ? `/api/screenshot/${which}` : `/api/screen/${which}`))

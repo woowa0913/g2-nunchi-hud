@@ -6,7 +6,9 @@ import { createDemo, DEMO_SCRIPTS } from '../src/hud/demo'
 import { APP_MODES, menuView, moveMenu } from '../src/hud/modes'
 import { decodeByRule } from '../src/services/nuanceEngine'
 
-function setup(opts: { demoOk?: boolean; demo?: boolean; recap?: HudView } = {}) {
+const RECAP: HudView = { menu: true, heard: '시험 요약', top: '', mid: '', bottom: '', best: -1, recap: [] }
+
+function setup(opts: { demoOk?: boolean; demo?: boolean; recap?: () => HudView } = {}) {
   const log: string[] = []
   const menus: HudView[] = []
   const mic = {
@@ -35,7 +37,7 @@ function setup(opts: { demoOk?: boolean; demo?: boolean; recap?: HudView } = {})
     onEnterChat: () => entered++,
     mic,
     demo: demo as FlowDeps['demo'],
-    recap: () => opts.recap ?? null,
+    recap: opts.recap ?? (() => RECAP),
     showMenu: v => menus.push(v),
     demoEnabled: () => !!opts.demo,
     demoAvailable: async () => opts.demoOk ?? true,
@@ -100,11 +102,12 @@ describe('대화 화면', () => {
     expect(mic.listening).toBe(true)
     await flow.handle('tap')
     await flow.handle('double')
+    await flow.handle('tap')
     expect(flow.menu().best).toBe(2)
     expect(mic.listening).toBe(false)
   })
 
-  it('밀기로 모드가 바뀌지 않고, 두 번 탭은 모드 선택으로(마이크 끔), 다시 들어가면 마이크 켬', async () => {
+  it('밀기로 모드가 바뀌지 않고, 두 번 탭은 요약을 거쳐 모드 선택으로(마이크 끔), 다시 들어가면 마이크 켬', async () => {
     const { flow, mic, controller, exits } = setup()
     flow.start()
     await flow.handle('down')
@@ -118,6 +121,7 @@ describe('대화 화면', () => {
     await flow.handle('down')
     expect(controller.state.mode).toBe('BLIND_DATE')
     expect(flow.screen).toBe('chat')
+    await flow.handle('double')
     await flow.handle('double')
     expect(exits()).toBe(0)
     expect(flow.screen).toBe('menu')
@@ -266,11 +270,9 @@ describe('대화 화면', () => {
 })
 
 describe('요약 화면', () => {
-  const recap: HudView = { menu: true, heard: '시험 요약', top: '', mid: '', bottom: '', best: -1, recap: [] }
-
   it('대화를 끝내면 마이크를 끄고 요약을 띄우며, 탭이나 두 번 탭으로 고르던 줄에 돌아온다', async () => {
     for (const close of ['tap', 'double'] as const) {
-      const { flow, mic, menus, log, exits } = setup({ recap })
+      const { flow, mic, menus, log, exits } = setup()
       flow.start()
       await flow.handle('down') // 연애 → 소개팅(회사는 하위 메뉴 없이 시작 질문으로 들어간다)
       await flow.handle('tap')
@@ -278,8 +280,8 @@ describe('요약 화면', () => {
       await flow.handle('tap')
       await flow.handle('double')
       expect(flow.screen).toBe('recap')
-      expect(menus.at(-1)).toBe(recap)
-      expect(flow.menu()).toBe(recap)
+      expect(menus.at(-1)).toBe(RECAP)
+      expect(flow.menu()).toBe(RECAP)
       expect(mic.listening).toBe(false)
       for (const ignored of ['up', 'down', 'mic', 'resume'] as const) await flow.handle(ignored)
       expect(flow.screen).toBe('recap')
@@ -293,12 +295,11 @@ describe('요약 화면', () => {
     }
   })
 
-  it('데모는 요약 없이 바로 모드 선택으로 간다', async () => {
-    const { flow } = setup({ recap, demo: true })
+  it('시작 질문에서 돌아가면 시작한 대화가 없으므로 바로 모드 선택으로 간다', async () => {
+    const { flow } = setup()
     flow.start()
     await flow.handle('tap')
-    await flow.handle('tap')
-    expect(flow.mode.demo).toBe(true)
+    expect(flow.screen).toBe('ask')
     await flow.handle('double')
     expect(flow.screen).toBe('menu')
   })

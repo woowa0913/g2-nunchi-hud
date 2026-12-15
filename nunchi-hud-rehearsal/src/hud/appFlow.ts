@@ -2,7 +2,7 @@
 // - 모드 선택: 위/아래 = 고르기, 탭 = 들어가기, 두 번 탭 = 앱 종료 확인(shutDownPageContainer(1), Even Hub 규정)
 // - 대화: 들어오면 마이크 자동 켜짐, 탭 = 예시(데모 모드는 데모 대화), 길게 = 마이크 끄기/켜기,
 //   두 번 탭 = 대화 끝내기(마이크·데모 멈춤), 밀기 = 아무 동작 없음(링이 스쳐 모드가 바뀌던 문제)
-// - 요약: 탭이나 두 번 탭 = 모드 선택으로. 데모와 짧은 대화는 요약 없이 바로 모드 선택으로 간다
+// - 요약: 대화를 끝낼 때마다 띄운다. 탭이나 두 번 탭 = 모드 선택으로
 // - 복귀(시스템 메뉴·백그라운드에서 돌아옴): 대화 중이면 마이크를 되살리고, 꺼져 있었으면 다시 켠다
 // - 시작 질문(회사: 상대·자리): 들어가면 마이크를 켠 채 질문을 띄운다. 위/아래 = 고르기, 탭 = 답(건너뛰기 포함),
 //   두 번 탭 = 모드 선택으로. 답하지 않고 대화가 시작되면(말이 들어오면) 남은 질문은 건너뛰고 AI가 판단한다(skipAsk)
@@ -20,8 +20,8 @@ export interface FlowDeps {
   mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void>; forget(): void }
   demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
   scroll?: (delta: number) => void
-  /** 대화를 끝낼 때 띄울 요약. 띄울 것이 없으면 null */
-  recap?: () => HudView | null
+  /** 방금 끝낸 대화의 요약. 떠 있는 동안 다시 그릴 때마다 부른다 */
+  recap: () => HudView
   /** 모드 선택이나 요약 화면을 안경·폰에 그린다 */
   showMenu: (view: HudView) => void
   /** 데모 음성(맥 G2 Simulator)을 쓸 수 있는가 */
@@ -37,7 +37,6 @@ export interface FlowDeps {
 
 export function createAppFlow(deps: FlowDeps) {
   let screen: 'menu' | 'ask' | 'chat' | 'recap' = 'menu'
-  let recap: HudView | null = null
   let askStep = 0
   let askIndex = 0
   let index = 0
@@ -45,10 +44,11 @@ export function createAppFlow(deps: FlowDeps) {
   let parent: AppMode | undefined
   let current: Entry & { demo: boolean } = { ...resolveEntry(APP_MODES[0]), demo: false }
   const question = () => current.ask?.[askStep]
-  /** 대화 화면이 아닐 때 떠 있을 화면(요약 → 시작 질문 → 모드 선택) */
+  /** 대화 화면이 아닐 때 떠 있을 화면(요약, 시작 질문, 모드 선택) */
   const menu = () => {
+    if (screen === 'recap') return deps.recap()
     const q = question()
-    return recap ?? (screen === 'ask' && q ? askView(current.mode, current.label, q, askIndex, askStep, current.ask!.length) : menuView(index, parent))
+    return screen === 'ask' && q ? askView(current.mode, current.label, q, askIndex, askStep, current.ask!.length) : menuView(index, parent)
   }
   const show = () => deps.showMenu(menu())
   function upLevel() {
@@ -125,8 +125,7 @@ export function createAppFlow(deps: FlowDeps) {
   async function leaveChat() {
     ++generation
     deps.demo.stop()
-    recap = (!current.demo && deps.recap?.()) || null
-    screen = recap ? 'recap' : 'menu'
+    screen = screen === 'chat' ? 'recap' : 'menu' // 시작 질문에서 돌아가면 시작한 대화가 없다
     log(`NUNCHI_SCREEN ${screen}`)
     show()
     deps.mic.forget()
@@ -134,7 +133,6 @@ export function createAppFlow(deps: FlowDeps) {
   }
 
   function closeRecap() {
-    recap = null
     screen = 'menu'
     log('NUNCHI_SCREEN menu')
     show()

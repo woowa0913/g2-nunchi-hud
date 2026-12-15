@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import {
-  ROOT, api, entries, inputUntil, input, lastId, levelPcm, logLines, makePcm, pickMic, playPcm, phone, pngSize, render, sayAloud,
+  ROOT, api, backToMenu, entries, inputUntil, input, lastId, levelPcm, logLines, makePcm, pickMic, playPcm, phone, pngSize, render, sayAloud,
   shot as shotTo, sleep, startApp, waitLog,
 } from './lib'
 
@@ -168,8 +168,7 @@ async function main() {
 
   await step('2c. 두 번 탭 = 모드 선택으로 → 아래로 연애 → 탭 → 다시 회사로', async () => {
     let at = lastId()
-    await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
-    await waitLog(/^NUNCHI_SCREEN menu/, at)
+    await backToMenu()
     micListening = false
     if (entries.some(e => e.id > at && /^NUNCHI_EXIT_CONFIRM/.test(e.message))) throw new Error('대화 화면 두 번 탭이 종료 확인을 띄움')
     at = lastId()
@@ -184,8 +183,7 @@ async function main() {
     // 다시 회사로(뒤 단계는 회사 모드 문장)
     await sleep(1500)
     at = lastId()
-    await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
-    await waitLog(/^NUNCHI_SCREEN menu/, at)
+    await backToMenu()
     await inputUntil('up', /^NUNCHI_INPUT mode/)
     await waitLog(/^NUNCHI_MENU .*> 1\. 회사/, at)
     await inputUntil('click', /^NUNCHI_INPUT next/)
@@ -345,8 +343,7 @@ async function main() {
       let at = lastId()
       const last = entries.filter(e => /^NUNCHI_SCREEN /.test(e.message)).at(-1)
       if (last && /^NUNCHI_SCREEN chat/.test(last.message)) {
-        await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
-        await waitLog(/^NUNCHI_SCREEN menu/, at)
+        await backToMenu()
       }
       // 회사 → 연애 → 회사(데모)
       for (let i = 0; i < 2; i++) await inputUntil('down', /^NUNCHI_INPUT reset/)
@@ -360,8 +357,7 @@ async function main() {
       if (/연결 필요/.test(line.message)) throw new Error(line.message)
       await shot('7-demo-work')
       at = lastId()
-      await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
-      await waitLog(/^NUNCHI_SCREEN menu/, at)
+      await backToMenu()
       micListening = false
       // 다음 단계(2d)를 위해 회사로 돌아가 들어간다
       for (let i = 0; i < 2; i++) await inputUntil('up', /^NUNCHI_INPUT mode/)
@@ -376,9 +372,7 @@ async function main() {
   })
 
   await step('2d. 대화에서 두 번 탭 = 모드 선택 → 거기서 두 번 탭 = 종료 확인(shutDownPageContainer(1))', async () => {
-    const at = lastId()
-    await inputUntil('double_click', /^NUNCHI_INPUT exit-confirm/)
-    await waitLog(/^NUNCHI_SCREEN menu/, at)
+    await backToMenu()
     await sleep(800)
     await inputUntil('double_click', /^NUNCHI_EXIT_CONFIRM/)
     await sleep(1500)

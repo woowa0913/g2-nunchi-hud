@@ -95,20 +95,22 @@ describe('컨트롤러: 말이 겹칠 때의 추천', () => {
   function talk() {
     const asked: Array<{ early(r: NuanceResult): void; finish(r: NuanceResult): Promise<void> }> = []
     const decisions: Array<[SpeakerDecision, number]> = []
+    const shown: number[] = []
     const controller = createController({
       render: () => {},
       onSpeaker: (decision, newer) => decisions.push([decision, newer]),
+      onAnswer: newer => shown.push(newer),
       decode: (_t, _m, _c, extra) => new Promise(resolve => asked.push({
         early: r => extra!.onEarly!(r),
         finish: async r => { resolve(r); await new Promise(done => setTimeout(done, 0)) },
       })),
     })
     controller.enter('WORK', false)
-    return { controller, asked, decisions, say: (text: string, meta?: SpeechMeta) => void controller.submit(text, meta), replies: () => controller.state.result?.replies }
+    return { controller, asked, decisions, shown, say: (text: string, meta?: SpeechMeta) => void controller.submit(text, meta), replies: () => controller.state.result?.replies }
   }
 
   it('답이 오기 전에 내가 짧게 말해도 상대 말의 답을 띄우고, 마지막 말은 내 말로 둔다', async () => {
-    const { controller, asked, decisions, say, replies } = talk()
+    const { controller, asked, decisions, shown, say, replies } = talk()
     say('첫 질문', other)
     await asked[0].finish(OLD)
     say('다음 질문', other)
@@ -120,6 +122,7 @@ describe('컨트롤러: 말이 겹칠 때의 추천', () => {
     expect(controller.state).toMatchObject({ utterance: '다음 질문', heardText: '네네', heardWho: 'me', analyzing: false })
     expect(controller.state.context.map(({ text }) => text)).toEqual(['첫 질문'])
     expect(decisions.map(([{ speaker }, newer]) => [speaker, newer])).toEqual([['other', 0], ['me', 0], ['other', 1]])
+    expect(shown).toEqual([0, 1])
   })
 
   it('뒤의 말이 누구 말인지 정해질 때까지 앞 답을 미루고, 내 말이면 그때 다듬은 답으로 띄운다', async () => {
@@ -133,14 +136,15 @@ describe('컨트롤러: 말이 겹칠 때의 추천', () => {
     expect(replies()).toEqual(REFINED.replies)
   })
 
-  it('뒤의 말도 상대 말이면 앞 답은 먼저 와도 나중에 와도 띄우지 않는다', async () => {
+  it('뒤의 말도 상대 말이면 앞 답은 먼저 와도 나중에 와도 띄우지 않고, 화자는 둘 다 알린다', async () => {
     for (const order of [[0, 1], [1, 0]]) {
-      const { asked, decisions, say, replies } = talk()
+      const { asked, decisions, shown, say, replies } = talk()
       say('앞 질문', other)
       say('뒤 질문', other)
       for (const i of order) await asked[i].finish([OLD, NEW][i])
       expect(replies()).toEqual(NEW.replies)
-      expect(decisions).toHaveLength(1)
+      expect(decisions.map(([{ speaker }, newer]) => [speaker, newer])).toEqual(order.map(i => ['other', 1 - i]))
+      expect(shown).toEqual([0])
     }
   })
 

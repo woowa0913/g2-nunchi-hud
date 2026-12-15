@@ -9,7 +9,7 @@ function setup(search='') {
     controller:{enter:vi.fn(),tap:vi.fn()},onEnterChat:vi.fn(),
     mic:{listening:false,toggle:vi.fn(),recover:vi.fn(),forget:vi.fn()},
     demo:{start:vi.fn(),stop:vi.fn()},demoAvailable:vi.fn(),waitMicReady:vi.fn(),
-    showMenu:vi.fn(),notice:vi.fn(),exitConfirm:vi.fn(),
+    recap:()=>({menu:true,heard:'',top:'',mid:'',bottom:'',best:-1,recap:[]}),showMenu:vi.fn(),notice:vi.fn(),exitConfirm:vi.fn(),
   }
   const flow=createAppFlow(deps,nav)
   flow.start()
@@ -50,6 +50,8 @@ describe('육아 시뮬레이터의 메뉴 왕복',()=>{
     expect(nav.replace).not.toHaveBeenCalled()
     expect(deps.controller.enter).toHaveBeenCalledOnce()
     await flow.handle('double')
+    expect(flow.menu().recap).toBeDefined()
+    await flow.handle('tap')
     await flow.handle('double')
     expect(flow.menu().menuIcons).toBeDefined()
     await flow.handle('down')

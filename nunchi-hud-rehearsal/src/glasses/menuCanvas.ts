@@ -21,7 +21,7 @@ export function drawHud(canvas: HTMLCanvasElement, view: HudView, green = false)
   g.fillStyle = ink(65)
   g.fillRect(8, 49, 560, 2)
   if (view.conversation) return drawConversation(g, view.conversation, ink, green)
-  if (view.recap) return drawRecap(g, view.recap, view.bottom, ink)
+  if (view.recap) return drawRecap(g, view.recap, view.recapNote ?? '', view.bottom, ink)
   view.bottom.split('\n').forEach((line, i) => {
     const y = 91 + i * 72
     const selected = i === view.best

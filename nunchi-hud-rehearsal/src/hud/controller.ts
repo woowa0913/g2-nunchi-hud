@@ -14,6 +14,8 @@ export interface HudView {
   conversation?: import('./conversation').Conversation
   /** 대화가 끝난 뒤의 요약 숫자. 있으면 안내는 bottom에 둔다 */
   recap?: import('./recap').RecapFigure[]
+  /** 요약 숫자 아래 한 줄 설명 */
+  recapNote?: string
   /** 신호 줄: signal · 현재 모드 + 가장 큰 감정 (대화 줄 바로 아래) */
   top: string
   /** 중앙: intent */
@@ -159,8 +161,10 @@ export interface ControllerDeps {
   render: (view: HudView, state: HudState) => void
   /** context = 현재 발화보다 앞선 대화(오래된 것부터). LLM이 연결됐을 때만 분석에 쓰인다 */
   decode: (transcript: string, mode: Mode, context: ContextTurn[], extra?: DecodeExtra) => Promise<NuanceResult>
-  /** 화자를 정할 때마다. newer = 그 말 뒤에 확정된 문장 수(늦게 온 답이 뜰 때만 0보다 크다) */
+  /** 문장마다 화자를 정할 때 한 번. 답이 뜨지 않는 상대 말도 부른다. newer = 그 말 뒤에 확정된 문장 수 */
   onSpeaker?: (decision: SpeakerDecision, newer: number) => void
+  /** 상대 말의 첫 답을 띄울 때. newer = 그 말 뒤에 확정된 문장 수 */
+  onAnswer?: (newer: number) => void
   /**
    * 'full'(기본): 추천 일치 → AI → 음량. 'replyOnly': 추천 일치만 내 말, 나머지는 상대(데모 모드 —
    * 맥 스피커 한 곳에서 두 역할이 나와 음량 차이가 없고, AI가 상대 대사를 내 말로 볼 수 있다)
@@ -227,7 +231,6 @@ interface Utterance {
 
 interface Answer {
   to: Utterance
-  decision: SpeakerDecision
   result: NuanceResult
 }
 
@@ -477,20 +480,18 @@ export function createController(deps: ControllerDeps) {
     const { text, turn, mine } = heard
     const latest = mine === seq
     turn.who = decision.speaker
+    deps.onSpeaker?.(decision, seq - mine)
     if (latest) {
       state.analyzing = false
       state.heardWho = decision.speaker
       state.heardText = text
       state.speakerNote = decision.speaker === 'unsure' ? UNSURE_NOTE : null
     }
-    if (decision.speaker === 'other' && result) answer({ to: heard, decision, result })
-    else if (latest) {
-      deps.onSpeaker?.(decision, 0)
+    if (decision.speaker === 'other' && result) answer({ to: heard, result })
+    else if (latest && decision.speaker === 'me') {
       // 내 말은 기록만. 추천 답을 읽었으면 그 줄을 표시한다(회사 모드는 그 답의 유형을 센다)
-      if (decision.speaker === 'me') {
-        countPick(text, decision.replyIndex)
-        if (decision.replyIndex !== undefined) state.selected = decision.replyIndex
-      }
+      countPick(text, decision.replyIndex)
+      if (decision.replyIndex !== undefined) state.selected = decision.replyIndex
     }
     if (decision.speaker !== 'other' && held) answer(held)
     paint()
@@ -498,13 +499,13 @@ export function createController(deps: ControllerDeps) {
 
   /** 상대 말의 답을 띄운다. 뒤에 온 말도 상대 말로 보이면 그 화자가 정해질 때까지 미룬다 */
   function answer(next: Answer) {
-    const { to, decision, result } = next
+    const { to, result } = next
     if (overtaken(to)) {
       if (!held || held.to.mine <= to.mine) held = next
       return
     }
     held = null
-    deps.onSpeaker?.(decision, seq - to.mine)
+    deps.onAnswer?.(seq - to.mine)
     coach?.otherTurn()
     state.context = to.context
     state.utterance = to.text

@@ -1,7 +1,7 @@
 // 화자 구분: 순수 함수 + 컨트롤러 동작 + 화자 라벨 텍스트 코퍼스(정확도·혼동 0 확인)
 import { describe, expect, it } from 'vitest'
 import { UNSURE_NOTE, buildView, createController } from '../src/hud/controller'
-import { classifyByLevel, decideSpeaker, matchReply, normalizeForMatch, similarity, toDbfs, type SpeechMeta } from '../src/hud/speaker'
+import { classifyByLevel, DEFAULT_CALIB, decideSpeaker, expectedSpeaker, matchReply, normalizeForMatch, similarity, toDbfs, type SpeechMeta } from '../src/hud/speaker'
 import { decodeByRule, type NuanceResult } from '../src/services/nuanceEngine'
 import { runSpeakerCorpus, speakerStats } from './corpus/runSpeaker'
 import { SPEAKER_DIALOGUES } from './corpus/speakerDialogues'
@@ -30,6 +30,15 @@ describe('speaker 순수 함수', () => {
     expect(classifyByLevel(undefined)).toBeNull()
     expect(toDbfs(32768)).toBe(0)
     expect(toDbfs(0)).toBe(-120)
+  })
+
+  it('해석이 끝나기 전에는 안경 판정, 음량 순으로 짐작하고 둘 다 없으면 상대 말로 본다', () => {
+    const loud = meta(-25)
+    expect(expectedSpeaker({ ...loud, glassesRole: 'other' }, DEFAULT_CALIB)).toBe('other')
+    expect(expectedSpeaker({ ...loud, transcriptOnly: true }, DEFAULT_CALIB)).toBe('unsure')
+    expect(expectedSpeaker(loud, DEFAULT_CALIB)).toBe('me')
+    expect(expectedSpeaker(loud, null)).toBe('other')
+    expect(expectedSpeaker(undefined, DEFAULT_CALIB)).toBe('other')
   })
   it('결정 순서: 추천 일치 > LLM > 음량 > 상대', () => {
     expect(decideSpeaker({ replyMatch: { index: 1 }, level: 'other', llm: 'other' })).toEqual({ speaker: 'me', by: 'reply', replyIndex: 1 })
