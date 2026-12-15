@@ -100,11 +100,11 @@ const server=createServer(async(req,res)=>{
       expiry=setTimeout(()=>{latest=undefined},3500)
       return fail(204)
     }
-    const {text,previous,speaker,quality,preview}=JSON.parse(body.toString())
+    const {text,previous,speaker,preview}=JSON.parse(body.toString())
     if(typeof text!=='string'||!text.trim()||!Array.isArray(previous)||!previous.every(x=>typeof x==='string')||
       !['parent','child'].includes(speaker))return fail(400)
     const answer=await decide({mode:'PARENT',speaker,text:text.slice(0,250),previous:previous.slice(-6).map(x=>x.slice(0,160))},
-      stop.signal,quality===true,undefined,()=>false,preview===true,true)
+      stop.signal,true,undefined,()=>false,preview===true,true)
     if(!res.destroyed)res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(answer))
   }catch{if(!res.destroyed)fail(500)}
 })

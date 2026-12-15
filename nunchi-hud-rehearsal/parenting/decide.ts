@@ -14,16 +14,6 @@ export async function decide(s:Scenario,signal:AbortSignal,forceGPT:boolean,
   signal.throwIfAborted()
   const quiet=s.speaker==='parent'||r.confidence<adviceThreshold(demo)||r.choice==='quiet'
   const quick=quiet?undefined:insight(s)
-  if(demo&&!wiki&&!quiet&&!forceGPT){
-    const t=s.text
-    const specific=quick||strategy(r.strategy,t)||cue(s,r.choice)
-    const line=specific||(
-      /유치원|어린이집/.test(t)&&/싫|안 가/.test(t)?'“가기 싫은 이유가 있을까?”\n등원을 재촉하기 전에 어려운 점부터 들어요.':
-      /그림|그렸|그린/.test(t)?'“어디부터 그렸는지 알려 줄래?”\n결과를 평가하기보다 그린 과정을 물어봐요.':
-      /봐봐|봐 봐|보여 줄/.test(t)?'“응, 보고 있어. 어디를 볼까?”\n같이 보자는 신호에 먼저 시선을 맞춰요.':
-      instant(s,r.choice))
-    if(line)return {...r,text:line,resolved:false,search:false,count:0,eventQueued:false,queued:false}
-  }
   // A partial may give an immediate hint. It cannot create a record, read
   // history, or trigger generation. Reassess on the final transcript.
   if(preview){

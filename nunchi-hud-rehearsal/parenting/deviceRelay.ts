@@ -1,4 +1,3 @@
-import {jevBody,toResult,POOLS} from '../../server/lib/jevFast.js'
 import {token} from './coach'
 import {requestProvider} from './provider'
 import {devicePost,relay} from './relay'
@@ -21,13 +20,6 @@ export async function deviceRelay(path:string,body:any,signal:AbortSignal){
     return [status,result]
   }
   const input=readInput(body)
-  if(input.stage==='fast'&&POOLS[input.mode]){
-    try{
-      const data=await requestProvider('jev','https://api.typesafe.ai/v1/systemone',token('jev')!,jevBody(input),signal,1350)
-      const result=toResult(input,data.answers)
-      if(result)return [200,{ok:true,result,stage:'fast'}]
-    }catch{signal.throwIfAborted()}
-  }
   const prompt=input.stage==='fast'?buildFastPrompt(input):buildPrompt(input)
   const data=await requestProvider('openai','https://api.openai.com/v1/responses',token('openai')!,{
     model:'gpt-6.1-terra',store:false,reasoning:{effort:'none'},max_output_tokens:1000,
