@@ -64,6 +64,13 @@ function mePcm(name: string, text: string): string {
   return pcm
 }
 
+/** 상대 음성: 상대는 착용자보다 마이크에서 멀다. ElevenLabs 음성은 맥 음성보다 커서 8dB 줄여 거리를 흉내 낸다 */
+function otherPcm(name: string, src: string): string {
+  const pcm = join(OUT, `${name}.pcm`)
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', src, '-af', 'volume=-8dB', '-f', 's16le', pcm])
+  return pcm
+}
+
 /** 상대 시점으로 내 말을 넣어 받은 추천 1번을 상대의 다음 말로 쓴다 */
 async function nextOther(mode: string, history: { who: string; text: string }[], myLine: string): Promise<string | null> {
   const res = await fetch(`${RELAY}/api/nunchi`, {
@@ -89,7 +96,7 @@ async function main() {
     let prevReplies: string[] = []
     const hist: { who: string; text: string }[] = [] // 상대 시점: me = 상대, other = 착용자
     for (let t = 0; t < TURNS && other; t++) {
-      const o = await speak(key, 'other', other, t, (await ttsPcm(other)).path)
+      const o = await speak(key, 'other', other, t, otherPcm(`${key}-${t}-other`, (await ttsPcm(other)).path))
       rows.push({ ...o, turn: t, dupPrev: sameSet(o.replies, prevReplies) })
       prevReplies = o.replies
       if (t === 1) await shot(OUT, `${key}-${t}`)
