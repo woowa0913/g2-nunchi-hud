@@ -1,0 +1,11 @@
+{
+  "name": "g2-nunchi-coach-server",
+  "private": true,
+  "version": "1.0.0",
+  "description": "눈치코치 AI 중계(OpenAI 해석·ElevenLabs 받아쓰기 토큰). Vercel 프로젝트 g2-nunchi-coach 배포 루트",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "node dev.js",
+    "test": "node --test test/*.test.js"
+  }
+}

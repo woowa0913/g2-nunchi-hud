@@ -4,6 +4,7 @@
 // 답변은 행동 지침이 아니라 그대로 소리 내어 말할 수 있는 문장이고, 상대 기분이 상하지 않게 쓴다.
 // LLM 키가 없거나 호출이 실패·지연되면 룰 기반 폴백이 같은 형식으로 답한다.
 
+import { decodeTwoStage } from './relayDecode'
 import type { Speaker } from '../hud/speaker'
 
 export type Mode = 'WORK' | 'LOVE' | 'PARENT' | 'BLIND_DATE'
@@ -39,6 +40,10 @@ export interface NuanceResult {
   ruleId: string
   /** LLM이 판단한 마지막 말의 화자. 룰 폴백은 정하지 않는다 */
   speaker?: Speaker
+  /** 중계 2단계 중 어느 답인가(fast = 먼저 띄운 빠른 답, full = 다듬은 답) */
+  stage?: 'fast' | 'full'
+  /** AI를 불렀는데 실패해서 규칙으로 답했다("AI 응답 없음" 표시) */
+  aiFailed?: boolean
 }
 
 /** 앞 대화 한 줄과 잠정 화자 */
@@ -436,11 +441,13 @@ export interface DecodeOptions {
   /**
    * 'anthropic'(기본): Anthropic Messages API.
    * 'openai': OpenAI 호환 chat/completions (사내 LLM 게이트웨이 등).
-   * 'relay': 카메라 릴레이 서버의 /api/nunchi. 키는 서버에만 있고 앱은 접근 코드만 보낸다. 프롬프트는 서버가 만든다
+   * 'relay': 눈치코치 중계 서버의 /api/nunchi(2단계). 키는 서버에만 있고 앱은 접근 코드만 보낸다. 프롬프트는 서버가 만든다
    */
   apiFormat?: 'anthropic' | 'openai' | 'relay'
   /** relay 접근 코드(비공개 베타 코드, OpenAI 키 아님) */
   relayCode?: string
+  /** relay: 빠른 1단계 답이 다듬은 답보다 먼저 오면 부른다 */
+  onEarly?: (r: NuanceResult) => void
   /** 화자 붙은 앞 대화. 있으면 history 대신 쓴다 */
   turns?: ContextTurn[]
   /** 음량으로 본 잠정 화자(없으면 null) */
@@ -531,7 +538,21 @@ function buildPrompt(transcript: string, { scene, examples, tone }: PromptProfil
   ].join('\n')
 }
 
-function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResult | null {
+/** AI가 답마다 붙인 이유(why)를 공용 대화 HUD의 선택지 이유로 옮긴다. 이유가 하나도 없으면 붙이지 않는다 */
+function replyReasons(list: unknown, set: ReplySet, intent: string): Pick<NuanceResult, 'suggestion'> {
+  if (!Array.isArray(list) || !set.replies.length) return {}
+  const why = new Map<string, string>()
+  for (const item of list) {
+    const o = item as { text?: unknown; why?: unknown }
+    if (o && typeof o === 'object' && typeof o.why === 'string') why.set(clampLine(o.text, ''), clampLine(o.why, ''))
+  }
+  const reasons = set.replies.map(r => why.get(r) ?? '')
+  if (!reasons.some(Boolean)) return {}
+  const preferred = set.likability.reduce((best, v, i) => (v > set.likability[best] ? i : best), 0)
+  return { suggestion: { kind: 'choices', items: set.replies, reasons, preferred, reason: intent } }
+}
+
+export function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResult | null {
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start < 0 || end <= start) return null
@@ -545,10 +566,13 @@ function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResu
     return null
   }
   const weights = obj.emotions && typeof obj.emotions === 'object' ? (obj.emotions as Weights) : {}
+  const intent = clampLine(obj.intent, UNCLEAR[mode].intent)
+  const replySet = buildReplies(obj.replies ?? obj.guides ?? obj.guide, obj.likability, UNCLEAR[mode])
   return {
     signal: clampLine(obj.signal, UNCLEAR[mode].signal),
-    intent: clampLine(obj.intent, UNCLEAR[mode].intent),
-    ...buildReplies(obj.replies ?? obj.guides ?? obj.guide, obj.likability, UNCLEAR[mode]),
+    intent,
+    ...replySet,
+    ...replyReasons(obj.replies, replySet, intent),
     ...quantify(weights),
     source: 'llm',
     contextTurns,
@@ -557,28 +581,10 @@ function parseLlmJson(raw: string, mode: Mode, contextTurns: number): NuanceResu
   }
 }
 
-const RELAY_URL = 'https://g2-camera-relay.vercel.app/api/nunchi'
-/** 중계 응답 제한 시간. 서버 첫 호출(콜드 스타트)과 모델 응답을 합친 시간을 덮는다 */
-export const RELAY_TIMEOUT_MS = 9000
+/** 중계 응답 제한 시간(다듬은 답 full 기준). 서버 첫 호출(콜드 스타트)과 모델 응답을 합친 시간을 덮는다. 빠른 답은 서버가 6초에 끊는다 */
+export const RELAY_TIMEOUT_MS = 12000
 /** 개발 게이트웨이 응답 제한 시간. .env의 LLM_TIMEOUT_MS가 비어 있을 때의 값 */
 export const GATEWAY_TIMEOUT_MS = 4000
-
-/** 중계 서버 호출. 서버가 모델 JSON을 { result }로 그대로 돌려준다 */
-async function decodeByRelay(transcript: string, mode: Mode, opts: DecodeOptions, doFetch: typeof fetch, signal: AbortSignal): Promise<NuanceResult | null> {
-  const turns = (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS)
-  const res = await doFetch(opts.apiUrl ?? RELAY_URL, {
-    method: 'POST',
-    signal,
-    headers: { 'content-type': 'application/json', 'x-relay-code': opts.relayCode ?? '' },
-    body: JSON.stringify({ mode, transcript, history: turns, hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] }),
-  })
-  if (!res.ok) {
-    console.warn(`[llm] 중계 응답 ${res.status}`) // 발화 내용은 남기지 않는다
-    return null
-  }
-  const data = (await res.json()) as { result?: unknown }
-  return data.result ? parseLlmJson(JSON.stringify(data.result), mode, turns.length) : null
-}
 
 async function decodeByLlm(transcript: string, mode: Mode, profile: PromptProfile, opts: DecodeOptions): Promise<NuanceResult | null> {
   const doFetch = opts.fetchImpl ?? globalThis.fetch
@@ -588,7 +594,6 @@ async function decodeByLlm(transcript: string, mode: Mode, profile: PromptProfil
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 1500)
   try {
-    if (opts.apiFormat === 'relay') return await decodeByRelay(transcript, mode, opts, doFetch, controller.signal)
     // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
     const sampling = openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }
     const prompt = buildPrompt(transcript, profile, history, opts.hint ?? null, opts.gapMs ?? null)
@@ -641,10 +646,21 @@ function llmEnabled(opts: DecodeOptions): boolean {
 }
 
 export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
+  // 중계(눈치코치 서버)는 모든 모드를 2단계 AI로 본다(육아 포함, 오너 결정 2026-12-15). 규칙 답은 AI 실패 때 폴백.
+  // 개발 게이트웨이는 앱 안 프롬프트가 있는 모드만(육아는 규칙)
+  if (!llmEnabled(opts)) return decodeByRule(transcript, mode)
   const profile = PROMPT_PROFILE[mode]
-  if (profile && llmEnabled(opts)) {
-    const llm = await decodeByLlm(transcript, mode, profile, opts)
-    if (llm) return llm
+  let llm: NuanceResult | null
+  if (opts.apiFormat === 'relay') {
+    llm = await decodeTwoStage(
+      { transcript, mode, turns: (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS), hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] },
+      { url: opts.apiUrl ?? '', code: opts.relayCode ?? '', fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? RELAY_TIMEOUT_MS, parse: parseLlmJson, onEarly: opts.onEarly },
+    )
+  } else if (profile) {
+    llm = await decodeByLlm(transcript, mode, profile, opts)
+  } else {
+    return decodeByRule(transcript, mode)
   }
-  return decodeByRule(transcript, mode)
+  // AI를 불렀는데 실패: 규칙으로 답하되 화면에 "AI 응답 없음"을 붙인다
+  return llm ?? { ...decodeByRule(transcript, mode), aiFailed: true }
 }

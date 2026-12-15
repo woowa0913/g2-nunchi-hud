@@ -1,4 +1,4 @@
-# 눈치 HUD 개인정보 처리방침 (초안 — 오너 검토·게시 전)
+# 눈치코치 개인정보 처리방침 (초안 — 오너 검토·게시 전)
 
 > 심사 기준: "Privacy policy covers every permission the app requests" (https://hub.evenrealities.com/docs/ship/app-submission).
 > 이 초안은 app.json 권한 세 개(g2-microphone, phone-microphone, network)를 모두 다룬다. 게시 URL·문의처는 오너가 채운다.

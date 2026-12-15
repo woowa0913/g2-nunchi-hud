@@ -10,3 +10,6 @@ e2e-shots-rehearsal-1213
 public/voice/*.bin
 public/voice/*.part
 .DS_Store
+
+# 시험용 ElevenLabs 음성 캐시(재시도 때 다시 과금하지 않게)
+scripts/g2sim/.tts-cache

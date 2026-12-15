@@ -1,5 +1,5 @@
 import { MODE_LABEL, type Mode, type ContextTurn, type NuanceResult } from '../services/nuanceEngine'
-import { bestReplyIndex, type HudState, type HudView } from './controller'
+import { AI_FAILED_NOTE, ANALYZING_NOTE, bestReplyIndex, type HudState, type HudView } from './controller'
 
 export type Suggestion =
   | { kind: 'message'; text: string; reason?: string }
@@ -36,10 +36,12 @@ export function conversation(state: HudState, status: string, page: number): Con
   if (!turns.length && state.utterance) turns.push({ who: 'other', text: state.utterance })
   if (state.live && state.live !== '(듣는 중…)') turns.push({ who: 'unsure', text: state.live })
   const suggestion = suggestionOf(state.result)
+  // 문장이 끝나 AI가 해석하는 동안과, AI가 실패해 규칙 답을 보여 줄 때는 상태 줄에 그대로 알린다
+  const aiNote = state.analyzing ? ANALYZING_NOTE : state.result?.aiFailed ? `${AI_FAILED_NOTE} · 규칙 답` : ''
   return {
     mode: state.mode,
     title: [MODE_LABEL[state.mode], state.variant, state.demo && '데모'].filter(Boolean).join('  ·  '),
-    status, turns: turns.slice(-2), suggestion, selected: state.selected,
+    status: aiNote || status, turns: turns.slice(-2), suggestion, selected: state.selected,
     page: Math.max(0, Math.min(page, pages(suggestion) - 1)),
   }
 }

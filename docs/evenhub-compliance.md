@@ -1,4 +1,4 @@
-# 눈치 HUD — Even Hub 문서 준수 점검
+# 눈치코치 — Even Hub 문서 준수 점검
 
 - 점검일: 2026-12-14 · 기준 커밋: main a545743 → 브랜치 `fix/evenhub-compliance-mic-diag`
 - 앱: `com.woowa0913.nunchihud` · SDK 0.0.16 · 시뮬레이터 0.9.5 · CLI 0.3.x
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | package_id 역도메인·소문자·하이픈 없음 | 통과 | app.json:2 | /docs/ship/app-submission |
 | edition "202601" | 통과 | app.json:3 | /docs/ship/packaging |
-| name ≤20자, "Even" 없음 | 통과("눈치 HUD") | app.json:4 | /docs/ship/app-submission |
+| name ≤20자, "Even" 없음 | 통과("눈치코치") | app.json:4 | /docs/ship/app-submission |
 | version x.y.z | 통과(1.0.0). 다음 업로드는 더 높은 버전 필요 | app.json:5 | /docs/reference/versioning |
 | min_sdk_version = 설치 SDK | 통과(0.0.16) | app.json:6, package.json | /docs/ship/app-submission |
 | min_app_version 재현 가능하게 도장 | 고침 — `pack`에 `--sdk-ver 0.0.16` 추가(→ 2.2.10 도장 확인) | package.json:10 | /docs/ship/packaging |
