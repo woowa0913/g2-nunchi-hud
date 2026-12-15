@@ -36,6 +36,8 @@ export const DEMO_UTTERANCES: DemoUtterance[] = [
   { mode: 'LOVE', text: '나 뭐 달라진 거 없어?' },
   { mode: 'BLIND_DATE', text: '정말 좋은 분 같아요.' },
   { mode: 'BLIND_DATE', text: '다음엔 제가 살게요.' },
+  { mode: 'COUPLE', text: '아니야, 괜찮아. 신경 쓰지 마.' },
+  { mode: 'COUPLE', text: '요즘 좀 변한 것 같아.' },
 ]
 
 /** 모드를 바꾼 직후 2초간 보여 주는 알림 */

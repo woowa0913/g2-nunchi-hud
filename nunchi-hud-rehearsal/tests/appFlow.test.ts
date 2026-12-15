@@ -173,6 +173,23 @@ describe('대화 화면', () => {
     await flow.handle('tap')
     expect(controller.state.result?.ruleId).toBe('blind-date-polite-praise')
   })
+
+  it('연애 아래 오래된 연인은 자기 모드로 들어가고, 탭 예시를 그 룰로 해석한다', async () => {
+    const { flow, controller, mic } = setup()
+    flow.start()
+    await flow.handle('down')
+    await flow.handle('tap')
+    await flow.handle('down')
+    await flow.handle('down')
+    expect(flow.menu().bottom.split('\n')[flow.menu().best]).toContain('오래된 연인')
+    await flow.handle('tap')
+    expect(flow.mode.key).toBe('love/couple')
+    expect(controller.state.mode).toBe('COUPLE')
+    expect(modeTag(controller.state)).toBe('[연인]')
+    expect(mic.listening).toBe(true)
+    await flow.handle('tap')
+    expect(controller.state.result?.ruleId).toBe('couple-not-ok')
+  })
 })
 
 describe('데모 대화 진행', () => {

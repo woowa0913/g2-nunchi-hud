@@ -13,6 +13,18 @@ export interface DemoLine {
 export const DEMO_SCRIPTS: Record<Mode, DemoLine[][]> = {
   PARENT: [],
   BLIND_DATE: [],
+  COUPLE: [
+    [
+      { other: '어제 왜 연락이 없었어?', me: '걱정했지, 미안해.' },
+      { other: '아니야, 괜찮아. 신경 쓰지 마.', me: '내가 서운하게 했지?' },
+      { other: '요즘 좀 변한 것 같아.', me: '내가 요즘 무심했지, 미안.' },
+    ],
+    [
+      { other: '오늘 무슨 날인지 알아?', me: '당연히 알지, 우리 날이잖아.' },
+      { other: '저녁은 아무거나 먹자. 네 마음대로 해.', me: '네가 좋아하는 걸로 하자.' },
+      { other: '오늘 회사에서 진짜 힘들었어.', me: '오늘 많이 힘들었구나.' },
+    ],
+  ],
   WORK: [
     [
       { other: '이번 기획안은 한번 검토해 볼게요.', me: '네, 천천히 보셔도 돼요.' },
@@ -76,7 +88,7 @@ export function createDemo(deps: DemoDeps) {
   const waitMs = deps.waitMs ?? 20000
   let run = 0
   let active = false
-  let scriptIndex: Record<Mode, number> = { WORK: -1, LOVE: -1, PARENT: -1, BLIND_DATE: -1 }
+  let scriptIndex: Record<Mode, number> = { WORK: -1, LOVE: -1, PARENT: -1, BLIND_DATE: -1, COUPLE: -1 }
 
   /** 들은 말(heardText)이 바뀔 때까지 기다린다. 받아쓰기 → 화자 판정·해석이 끝나면 바뀐다 */
   async function heardChange(before: string, mine: number): Promise<boolean> {

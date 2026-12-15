@@ -6,10 +6,10 @@
 
 import type { Speaker } from '../hud/speaker'
 
-export type Mode = 'WORK' | 'LOVE' | 'PARENT' | 'BLIND_DATE'
+export type Mode = 'WORK' | 'LOVE' | 'PARENT' | 'BLIND_DATE' | 'COUPLE'
 
 /** 화면에 보이는 모드 이름 */
-export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애', PARENT: '육아', BLIND_DATE: '소개팅' }
+export const MODE_LABEL: Record<Mode, string> = { WORK: '회사', LOVE: '연애', PARENT: '육아', BLIND_DATE: '소개팅', COUPLE: '연인' }
 
 export const EMOTIONS = ['긍정', '부정', '호감', '비호감', '궁금', '확신', '적개심', '질의'] as const
 export type Emotion = (typeof EMOTIONS)[number]
@@ -297,6 +297,157 @@ export const RULES: Rule[] = [
     likability: [15, 10, 10],
     emotions: { 호감: 50, 궁금: 30, 긍정: 20 },
   },
+  // ── 오래된 연인 모드: 1년 넘게 사귄 사이의 돌려 말하기. 답변은 편한 반말 ───────────────
+  {
+    id: 'couple-sorry-what',
+    mode: 'COUPLE',
+    pattern: /뭐가 미안|뭘 잘못|왜 화났는지|뭐가 문제인지/,
+    signal: '사과 검증',
+    intent: '이유를 알길 바라',
+    replies: ["네 마음 몰라줘서 미안해", "내가 뭘 놓쳤는지 알려 줘", "이번엔 끝까지 들을게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 45, 적개심: 30, 질의: 25 },
+  },
+  {
+    id: 'couple-anniversary',
+    mode: 'COUPLE',
+    pattern: /무슨 날|기념일|며칠 됐|몇 주년|며칠째/,
+    signal: '기념일 확인',
+    intent: '잊었을까 봐 불안해',
+    replies: ["당연히 알지, 우리 날이잖아", "저녁은 내가 예약할게", "너랑 보낼 생각뿐이었어"],
+    likability: [15, 10, 10],
+    emotions: { 궁금: 45, 부정: 30, 호감: 25 },
+  },
+  {
+    id: 'couple-irony',
+    mode: 'COUPLE',
+    pattern: /잘[~\s]*한다|잘했네|대단하다|퍽이나|참 좋겠다|어련하시겠어/,
+    signal: '반어법 감지',
+    intent: '칭찬 아닌 서운함',
+    replies: ["내가 잘못했어, 미안해", "서운했구나, 말해 줘", "다음엔 안 그럴게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 45, 적개심: 35, 비호감: 20 },
+  },
+  {
+    id: 'couple-not-ok',
+    mode: 'COUPLE',
+    pattern: /괜찮(아|다니까|다고)|됐어|아니야,? 됐|신경 쓰지 마|아무것도 아니/,
+    signal: '괜찮지 않음',
+    intent: '서운한데 참는 중',
+    replies: ["내가 서운하게 했지?", "말해 줄 때까지 기다릴게", "미안해, 내가 무심했어"],
+    likability: [10, 10, 15],
+    emotions: { 부정: 50, 비호감: 25, 적개심: 25 },
+  },
+  {
+    id: 'couple-whatever',
+    mode: 'COUPLE',
+    pattern: /아무거나|다 좋아|상관없어|알아서 해|네 마음대로|하고 싶은 대로/,
+    signal: '아무거나 함정',
+    intent: '사실 원하는 게 있어',
+    replies: ["네가 좋아하는 걸로 하자", "둘 중에 하나만 골라 줘", "오늘은 내가 정해 볼게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 40, 궁금: 35, 확신: 25 },
+  },
+  {
+    id: 'couple-test',
+    mode: 'COUPLE',
+    pattern: /달라진 거|뭐 바뀐|살\s?(쪘|찐)|나 어때|어느 (쪽|게) (더 )?(나아|예뻐)/,
+    signal: '정답 있는 질문',
+    intent: '알아봐 주길 바라',
+    replies: ["오늘 분위기 더 좋은데?", "뭔가 달라졌네, 잘 어울려", "매일 봐도 새로워"],
+    likability: [10, 15, 10],
+    emotions: { 궁금: 45, 호감: 30, 확신: 25 },
+  },
+  {
+    id: 'couple-changed',
+    mode: 'COUPLE',
+    pattern: /변했|변한 것|예전(엔|에는|이랑|처럼)|처음(엔|에는)|요즘 (왜|좀) 그래|식었/,
+    signal: '애정 확인 요청',
+    intent: '예전처럼 대해 줘',
+    replies: ["내가 요즘 무심했지, 미안", "마음은 그대로야", "이번 주말은 너랑만 있을게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 45, 궁금: 30, 호감: 25 },
+  },
+  {
+    id: 'couple-contact',
+    mode: 'COUPLE',
+    pattern: /연락(이|도|을)? ?(없|안)|왜 (답|전화|연락)|답장|읽씹|전화(도|를)? ?안/,
+    signal: '연락 서운함',
+    intent: '걱정했고 서운했어',
+    replies: ["걱정했지, 미안해", "다음엔 먼저 말할게", "지금부터 너한테 집중할게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 50, 궁금: 25, 적개심: 25 },
+  },
+  {
+    id: 'couple-jealous',
+    mode: 'COUPLE',
+    pattern: /누구랑 (있었|갔|만났|먹었)|그 (여자|남자|사람) 누구|다른 (여자|남자)|걔랑|여사친|남사친/,
+    signal: '질투 신호',
+    intent: '확신을 듣고 싶어',
+    replies: ["내 눈엔 너밖에 없어", "궁금했지? 다 말해 줄게", "신경 쓰이게 해서 미안해"],
+    likability: [15, 10, 10],
+    emotions: { 궁금: 40, 부정: 35, 호감: 25 },
+  },
+  {
+    id: 'couple-compare',
+    mode: 'COUPLE',
+    pattern: /남들은|다른 커플|(친구|걔)(는|네)|부럽/,
+    signal: '비교로 돌려 말하기',
+    intent: '나도 그렇게 해 줘',
+    replies: ["나도 그렇게 해 주고 싶어", "우리도 이번 주에 해 볼까?", "말해 줘서 고마워"],
+    likability: [15, 10, 5],
+    emotions: { 부정: 40, 궁금: 30, 호감: 30 },
+  },
+  {
+    id: 'couple-talk',
+    mode: 'COUPLE',
+    pattern: /얘기 좀 (해|하자)|할 말(이)? 있|우리 (사이|관계)|진지하게/,
+    signal: '진지한 대화 신호',
+    intent: '쌓인 얘기가 있어',
+    replies: ["응, 지금 다 들을게", "무슨 얘기든 괜찮아", "천천히 말해 줘"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 40, 확신: 35, 궁금: 25 },
+  },
+  {
+    id: 'couple-future',
+    mode: 'COUPLE',
+    pattern: /결혼|부모님|우리 (나중|앞으로)|언제까지 이렇게|미래/,
+    signal: '미래 확인 질문',
+    intent: '진지한지 알고 싶어',
+    replies: ["나도 너랑 미래를 생각해", "같이 천천히 정해 보자", "네 생각 먼저 듣고 싶어"],
+    likability: [15, 10, 10],
+    emotions: { 궁금: 45, 호감: 30, 확신: 25 },
+  },
+  {
+    id: 'couple-busy',
+    mode: 'COUPLE',
+    pattern: /바빠|바쁘(지|구나|네|잖아)|시간(이)? ?(안|없)|일이 (그렇게 )?중요/,
+    signal: '우선순위 확인',
+    intent: '나한테 시간 내 줘',
+    replies: ["너보다 중요한 일 없어", "오늘 저녁은 비워 둘게", "기다리게 해서 미안해"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 50, 비호감: 25, 확신: 25 },
+  },
+  {
+    id: 'couple-tired',
+    mode: 'COUPLE',
+    pattern: /피곤|힘들(어|었)|지쳤|스트레스|오늘 진짜/,
+    signal: '위로 요청',
+    intent: '해결 말고 공감해 줘',
+    replies: ["오늘 많이 힘들었구나", "아무것도 하지 말고 쉬어", "내가 맛있는 거 사 갈게"],
+    likability: [15, 10, 10],
+    emotions: { 부정: 40, 호감: 30, 긍정: 30 },
+  },
+  {
+    id: 'couple-miss',
+    mode: 'COUPLE',
+    pattern: /보고 싶|뭐 해|밥은? 먹었|언제 (와|끝나)|빨리 와/,
+    signal: '애정 표현',
+    intent: '관심 가져 달라는 뜻',
+    replies: ["나도 보고 싶었어", "끝나면 바로 갈게", "지금 전화할까?"],
+    likability: [15, 10, 10],
+    emotions: { 호감: 50, 궁금: 30, 긍정: 20 },
+  },
 ]
 
 const UNCLEAR: Record<Mode, Pick<NuanceResult, 'signal' | 'intent' | 'replies' | 'likability'>> = {
@@ -304,6 +455,7 @@ const UNCLEAR: Record<Mode, Pick<NuanceResult, 'signal' | 'intent' | 'replies' |
   WORK: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["네, 그렇군요", "조금 더 말씀해 주세요", "제가 이해한 게 맞을까요?"], likability: [5, 10, 10] },
   LOVE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["그렇구나, 더 듣고 싶어요", "그때 기분이 어땠어요?", "제가 잘 이해한 걸까요?"], likability: [10, 10, 5] },
   BLIND_DATE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["아, 그러셨군요", "조금 더 듣고 싶어요", "그때 어떠셨어요?"], likability: [5, 10, 10] },
+  COUPLE: { signal: '신호 불명확', intent: '숨은 뜻 안 보여요', replies: ["그랬구나, 더 말해 줘", "그때 기분이 어땠어?", "내가 잘 이해한 거 맞아?"], likability: [10, 10, 5] },
 }
 
 /** 공백 포함 글자 수(코드포인트 기준) */
@@ -503,6 +655,11 @@ const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
     scene: '처음 만난 소개팅 자리의 대화',
     examples: '애프터 신호, 예의상 칭찬, 자리 마무리 신호, 기약 없는 약속, 떠보는 질문, 관심 신호',
     tone: '처음 만난 사이의 예의 바른 존댓말. 가볍고 편안하게, 부담스럽거나 느끼하지 않게',
+  },
+  COUPLE: {
+    scene: '1년 넘게 사귀어 서로를 잘 아는 연인 사이의 대화(익숙해져서 생긴 무심함, 쌓인 서운함, 확인받고 싶은 마음이 섞여 있지만 평범한 말을 싸움의 신호로 과하게 읽지는 않음)',
+    examples: '괜찮지 않음, 아무거나 함정, 정답 있는 질문, 기념일 확인, 애정 확인 요청, 연락 서운함, 질투, 비교로 돌려 말하기, 진지한 대화 신호, 미래 확인 질문, 우선순위 확인, 위로 요청, 사과 검증, 반어법, 애정 표현',
+    tone: '오래 사귄 연인답게 편하고 다정한 말투. 상대가 반말이면 반말, 존댓말이면 존댓말. 변명이나 해결책보다 공감과 인정을 먼저 말하고, 부담스럽거나 느끼하지 않게',
   },
 }
 

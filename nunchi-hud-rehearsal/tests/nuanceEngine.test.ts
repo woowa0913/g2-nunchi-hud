@@ -71,6 +71,24 @@ const BLIND_DATE_FIXTURES: Array<[string, string]> = [
   ['주말에는 보통 뭐 하세요?', 'blind-date-interest'],
 ]
 
+const COUPLE_FIXTURES: Array<[string, string]> = [
+  ['뭐가 미안한데?', 'couple-sorry-what'],
+  ['오늘 무슨 날인지 알아?', 'couple-anniversary'],
+  ['와, 참 잘~한다.', 'couple-irony'],
+  ['아니야, 괜찮아. 신경 쓰지 마.', 'couple-not-ok'],
+  ['저녁? 아무거나 먹자.', 'couple-whatever'],
+  ['나 뭐 달라진 거 없어?', 'couple-test'],
+  ['요즘 좀 변한 것 같아.', 'couple-changed'],
+  ['어제 왜 연락이 없었어?', 'couple-contact'],
+  ['어제 누구랑 있었어?', 'couple-jealous'],
+  ['다른 커플은 주말마다 여행 가던데.', 'couple-compare'],
+  ['우리 얘기 좀 하자.', 'couple-talk'],
+  ['우리 결혼은 언제 할 거야?', 'couple-future'],
+  ['요즘 많이 바쁘지?', 'couple-busy'],
+  ['오늘 진짜 피곤해.', 'couple-tired'],
+  ['지금 뭐 해? 보고 싶어.', 'couple-miss'],
+]
+
 const LOW_SQ_FIXTURES: Array<[string, string, string]> = [
   ['아니 그게 아니라, 정확히는 10분이 아니고 12분 늦었잖아.', 'work-miss-point', '맥 못 짚음'],
   ['아 그래? 나도 그런 적 있는데, 나 때는 말이야 훨씬 심했어.', 'work-monologue', '혼자 떠듦'],
@@ -102,6 +120,32 @@ describe('소개팅 모드 룰 디코딩', () => {
   })
 })
 
+describe('오래된 연인 모드 룰 디코딩', () => {
+  it.each(COUPLE_FIXTURES)('%s → %s', (text, ruleId) => {
+    const r = decodeByRule(text, 'COUPLE')
+    expect(r.ruleId).toBe(ruleId)
+    expectValidLines(r)
+  })
+
+  it('같은 말도 썸 단계와 오래된 연인은 다르게 읽고, 답은 편한 반말이다', () => {
+    expect(decodeByRule('요즘 좀 바빠서.', 'LOVE').signal).toBe('바쁨 핑계')
+    const r = decodeByRule('요즘 좀 바빠서.', 'COUPLE')
+    expect(r.signal).toBe('우선순위 확인')
+    expect(r.replies.every(line => !/요[?!.]?$/.test(line))).toBe(true)
+  })
+
+  it('오래된 연인 모드는 그 장면의 프롬프트로 LLM을 부른다', async () => {
+    let prompt = ''
+    const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      prompt = JSON.parse(String(init?.body)).messages[0].content
+      return new Response('{}')
+    }) as typeof fetch
+    await decodeNuance('괜찮아.', 'COUPLE', { apiKey: 'test-key', fetchImpl })
+    expect(prompt).toContain('1년 넘게 사귀어')
+    expect(prompt).toContain('공감과 인정을 먼저')
+  })
+})
+
 describe('사회적 지능 낮은 말투 3종', () => {
   it.each(LOW_SQ_FIXTURES)('%s → %s', (text, ruleId, signal) => {
     const r = decodeByRule(text, 'WORK')
@@ -125,7 +169,7 @@ describe('20자 제한', () => {
   })
 
   it('룰에 안 걸리는 문장도 같은 형식으로 답한다', () => {
-    for (const mode of ['WORK', 'LOVE', 'BLIND_DATE'] as Mode[]) {
+    for (const mode of ['WORK', 'LOVE', 'BLIND_DATE', 'COUPLE'] as Mode[]) {
       const r = decodeByRule('오늘 날씨가 맑네요', mode)
       expect(r.ruleId).toBe('unclear')
       expectValidLines(r)
@@ -293,7 +337,8 @@ describe('직접 말할 답변', () => {
     for (const rule of RULES) {
       for (const line of rule.replies) {
         expect(line, `${rule.id}: ${line}`).not.toMatch(/(하기|보기|묻기|짚기|말기|웃기|제시|전환|회수|경청|인사|확인|연락)$/)
-        expect(line, `${rule.id}: ${line}`).toMatch(/(요|죠|다)[?!.]?$/)
+        // 오래된 연인 모드의 답은 편한 반말이라 존댓말 어미 검사에서 뺀다
+        if (rule.mode !== 'COUPLE') expect(line, `${rule.id}: ${line}`).toMatch(/(요|죠|다)[?!.]?$/)
       }
     }
   })
@@ -379,8 +424,8 @@ describe('HUD 컨트롤러', () => {
     return { controller, views, timers }
   }
 
-  it('데모 발화는 회사·연애·소개팅 2종씩', () => {
-    for (const mode of ['WORK', 'LOVE', 'BLIND_DATE'] as Mode[]) {
+  it('데모 발화는 회사·연애·소개팅·오래된 연인 2종씩', () => {
+    for (const mode of ['WORK', 'LOVE', 'BLIND_DATE', 'COUPLE'] as Mode[]) {
       expect(DEMO_UTTERANCES.filter(d => d.mode === mode), mode).toHaveLength(2)
     }
     for (const demo of DEMO_UTTERANCES) {
