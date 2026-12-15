@@ -4,7 +4,7 @@ import {relay as viaRelay,scribeParams} from './relay'
 import { token } from './coach'
 import { relayQueue } from './relayQueue'
 
-export function attachScribe(server:Server, address:string,phone?:string) {
+export function attachScribe(server:Server, address:string,phone?:string,encodeUlaw?:(pcm:Buffer)=>Buffer) {
   const relay=new WebSocketServer({noServer:true,maxPayload:32000})
   let playing:WebSocket|undefined
   server.on('upgrade',(req,socket,head)=>{
@@ -22,16 +22,16 @@ export function attachScribe(server:Server, address:string,phone?:string) {
         ws.on('close',()=>{if(playing===ws)playing=undefined})
         ws.send('ready')
       })
-    }else relay.handleUpgrade(req,socket,head,connect)
+    }else relay.handleUpgrade(req,socket,head,client=>connect(client,encodeUlaw))
   })
 }
 
-async function connect(client:WebSocket){
+async function connect(client:WebSocket,encodeUlaw?:(pcm:Buffer)=>Buffer){
   const controller=new AbortController()
   client.on('error',()=>controller.abort())
   client.once('close',()=>controller.abort())
   const params=new URLSearchParams({model_id:'scribe_v3_live',language_code:'ko',diarize:'true',
-    audio_format:'pcm_16000',commit_strategy:'vad',vad_silence_threshold_secs:'0.22'})
+    audio_format:encodeUlaw?'ulaw_8000':'pcm_16000',commit_strategy:'vad',vad_silence_threshold_secs:'0.22'})
   // Only timing and queue depth. Never log headers, close payloads, PCM or text.
   const started=performance.now()
   const elapsed=()=>Math.round(performance.now()-started)
@@ -47,7 +47,7 @@ async function connect(client:WebSocket){
   const audio=relayQueue((pcm,done)=>{
     if(client.readyState!==WebSocket.OPEN)return stop('closed')
     if(upstream.readyState!==WebSocket.OPEN)return stop('disconnected')
-    upstream.send(JSON.stringify({message_type:'input_audio_chunk',audio_base_64:pcm.toString('base64'),sample_rate:16000}),done)
+    upstream.send(JSON.stringify({message_type:'input_audio_chunk',audio_base_64:(encodeUlaw?encodeUlaw(pcm):pcm).toString('base64'),sample_rate:encodeUlaw?8000:16000}),done)
   },stop)
   let ready=false
   const timeout=setTimeout(()=>stop('timeout'),12000)

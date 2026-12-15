@@ -20,7 +20,9 @@
     "corpus": "tsx scripts/text-corpus.ts",
     "couple:eval": "tsx scripts/couple-eval.ts",
     "llm:check": "tsx scripts/llm-check.ts",
-    "model": "node scripts/fetch-model.mjs"
+    "model": "node scripts/fetch-model.mjs",
+    "demo:stage": "tsx showcase/server.ts",
+    "demo:lens": "evenhub-simulator http://127.0.0.1:5198/?lens --automation-port 9929"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",
