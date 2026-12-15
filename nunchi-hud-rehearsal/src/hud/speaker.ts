@@ -8,6 +8,8 @@ export type Speaker = 'me' | 'other' | 'unsure'
 
 /** 말 덩어리 하나의 숫자 정보. 원음은 남기지 않는다. 웹·맥 받아쓰기 경로는 PCM이 없어 meta가 없다 */
 export interface SpeechMeta {
+  glassesRole?: 'me' | 'other'
+  transcriptOnly?: boolean
   /** 말소리 프레임만의 RMS, dBFS(0이 최대). 정규화(normalizeGain) 전 값 */
   dbfs: number
   /** 최대 진폭, dBFS */
@@ -91,7 +93,7 @@ export function matchReply(text: string, replies: string[], threshold = MATCH_TH
 export interface SpeakerDecision {
   speaker: Speaker
   /** 무엇으로 정했나: reply(추천 일치) · llm · level(음량) · conflict(음량과 LLM이 나↔상대로 엇갈림) · default(정보 없음 → 상대로 봄) */
-  by: 'reply' | 'llm' | 'level' | 'conflict' | 'default'
+  by: 'glasses' | 'reply' | 'llm' | 'level' | 'conflict' | 'default'
   /** 추천 일치일 때 그 줄 번호(0부터) */
   replyIndex?: number
   /** 다듬은 답으로 바뀌기 전의 빠른 답을 읽었다. replyIndex는 빠른 답의 줄 번호 */

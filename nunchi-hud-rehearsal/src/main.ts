@@ -109,7 +109,7 @@ function submitHeard(text: string, meta?: SpeechMeta) {
 
 // 말 → 대화 줄(실시간) → 문장 확정 시 디코딩. 경로(G2 안경 마이크 / SDK 폰 마이크 / 웹 음성)는 micController가 고른다.
 const mic = createMicController(
-  { hear: t => controller.hear(t), submit: submitHeard },
+  { hear: (t, who) => controller.hear(t, who), submit: submitHeard },
   { setMic(listening, note, disabled) {
     setMic(listening, note, disabled)
     const status = listening ? (note.includes('모델 준비') ? '준비 중' : '듣는 중') : '마이크 꺼짐'

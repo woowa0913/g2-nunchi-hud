@@ -94,7 +94,7 @@ async function connect(client:WebSocket,encodeUlaw?:(pcm:Buffer)=>Buffer){
       }else if(type==='speakers_merged'){
         client.send(JSON.stringify({type,from_speaker_id,to_speaker_id}))
       }else if(type==='partial_transcript'||type==='committed_transcript'||type==='diarized_transcript'){
-        if(typeof text==='string'&&text.trim())client.send(JSON.stringify({type,text:text.trim(),segment_index,words:words?.map((w:any)=>({text:w.text,speaker_id:w.speaker_id,end:w.end}))}))
+        if(typeof text==='string'&&text.trim())client.send(JSON.stringify({type,text:text.trim(),segment_index,words:words?.map((w:any)=>({text:w.text,speaker_id:w.speaker_id,start:w.start,end:w.end}))}))
       }else if(/error|quota|limit|denied|failed/.test(type))stop(String(type).replace(/[^a-z_]/gi,'').slice(0,60))
     }catch{stop('invalid_response')}
   })

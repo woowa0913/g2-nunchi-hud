@@ -1,6 +1,7 @@
+import type {glassesRoles} from '../src/asr/glassesRole'
 import type { ContextTurn } from '../src/services/nuanceEngine'
-export type Turn=ContextTurn & {id?:string}
-type Word={text:string;speaker_id?:string|null}
+export type Turn=ContextTurn & {id?:string;sdk?:boolean}
+type Word={text:string;start?:number;end?:number;speaker_id?:string|null}
 export function speakers(){
   const aliases=new Map<string,string>()
   let ids:string[]=[]
@@ -22,7 +23,7 @@ export function speakers(){
       aliases.set(a,b)
       ids=[...new Set(ids.map(resolve))]
     },
-    group(words:Word[],text:string,childFirst:boolean,final:boolean):Turn[]{
+    group(words:Word[],text:string,childFirst:boolean,final:boolean, tags?:ReturnType<typeof glassesRoles>):Turn[]{
       const rows:Turn[]=[]
       let spaces=''
       for(const word of words||[]){
@@ -30,20 +31,24 @@ export function speakers(){
         const id=word.speaker_id?resolve(word.speaker_id):undefined
         if(id&&final&&!ids.includes(id))ids.push(id)
         const last=rows.at(-1)
-        if(last&&last.id===id)last.text+=spaces+word.text
+        const who=word.start!=null&&word.end!=null?tags?.at(word.start,word.end):undefined
+        if(last&&last.id===id&&!(who&&last.sdk&&last.who!==who)){
+          last.text+=spaces+word.text
+          if(who){last.who=who;last.sdk=true}
+        }else if(who)rows.push({text:word.text,who,id,sdk:true})
         else rows.push({text:word.text,who:id?role(id,childFirst):'unsure',id})
         spaces=''
       }
-      if(!rows.length)return [{who:'unsure',text}]
+      if(!rows.length)return [{who:final?'unsure':tags?.recent()??'unsure',text}]
       for(let i=1;i+1<rows.length;){
-        if(!rows[i].id&&rows[i-1].id&&rows[i-1].id===rows[i+1].id){
+        if(!rows[i].sdk&&!rows[i+1].sdk&&!rows[i].id&&rows[i-1].id&&rows[i-1].id===rows[i+1].id){
           rows[i-1].text+=' '+rows[i].text+' '+rows[i+1].text
           rows.splice(i,2)
         }else i++
       }
       if(!final){
         const draft=[...new Set([...ids,...rows.map(r=>r.id).filter(Boolean)])]
-        for(const row of rows)if(row.id&&draft.indexOf(row.id)<2)
+        for(const row of rows)if(!row.sdk&&row.id&&draft.indexOf(row.id)<2)
           row.who=(draft.indexOf(row.id)===0)===childFirst?'other':'me'
       }
       return rows

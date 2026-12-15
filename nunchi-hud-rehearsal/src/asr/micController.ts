@@ -14,7 +14,7 @@ export interface MicView {
 }
 
 export function createMicController(
-  speech: { hear(t: string): void; submit(t: string, meta?: SpeechMeta): void },
+  speech: { hear(t: string, who?: SpeechMeta['glassesRole']): void; submit(t: string, meta?: SpeechMeta): void },
   view: MicView,
   diag: DiagStore,
   /** ElevenLabs 받아쓰기(안경·폰 SDK 마이크만). 한 번에 한 마이크만 열리므로 같이 쓴다 */
@@ -69,7 +69,7 @@ export function createMicController(
   })
 
   const handlers = (): MicHandlers => ({
-    onInterim: t => speech.hear(t),
+    onInterim: (t, who) => speech.hear(t, who),
     onFinal: (t, meta) => speech.submit(t, meta),
     onState: (listening, note) => view.setMic(listening, note ?? ''),
     onError: message => void fail(route ?? 'g2', message),

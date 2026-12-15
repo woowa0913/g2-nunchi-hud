@@ -86,3 +86,12 @@ it('does not generate, look up or remember an unconfirmed child utterance',async
   expect(wiki.enqueue).not.toHaveBeenCalled()
   expect(f).toHaveBeenCalledOnce()
 })
+
+it('시연에서만 약한 관심 요청을 살리고 부모 발화와 맞장구는 제외한다',async()=>{
+  mock({coach:choice('quiet',0.92),respond:choice('yes',0.57)})
+  const child={...scenario,text:'아빠 나 이거 봐봐'}
+  expect((await route(child,signal)).choice).toBe('quiet')
+  expect((await route(child,signal,{demo:true})).choice).toBe('custom')
+  expect((await route({...child,speaker:'parent'},signal,{demo:true})).choice).toBe('quiet')
+  expect((await route({...child,text:'응'},signal,{demo:true})).choice).toBe('quiet')
+})

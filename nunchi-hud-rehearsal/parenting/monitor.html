@@ -11,7 +11,7 @@ async function update(){
     const bitmap=await createImageBitmap(await res.blob())
     ctx.drawImage(bitmap,0,0)
     bitmap.close()
-    statusLabel.textContent=on==='1'?'목소리 '+count+'명　·　왼쪽 '+other+' / 오른쪽 '+me:'마이크 대기'
+    statusLabel.textContent=on==='1'&&count==='0'?'G2 전송 미리보기':on==='1'?'목소리 '+count+'명　·　왼쪽 '+other+' / 오른쪽 '+me:'G2 전송 미리보기'
   }catch{
     ctx.clearRect(0,0,576,288)
     statusLabel.textContent='안경 연결 대기 중'

@@ -6,6 +6,7 @@ export type Suggestion =
   | { kind: 'choices'; items: string[]; reasons?: readonly string[]; preferred?: number; reason?: string }
 
 export interface Conversation {
+  drawTranscript?: (g: CanvasRenderingContext2D, green: boolean) => void
   align?: 'split' | 'left'
   /** 'chat': 여러 줄 대화 기록(회사 모드). 없으면 최근 두 줄 */
   layout?: 'chat'
@@ -40,7 +41,7 @@ export function conversation(state: HudState, status: string, page: number): Con
   const chat = state.mode === 'WORK'
   const turns = state.history.slice(chat ? -6 : -2)
   if (!turns.length && state.utterance) turns.push({ who: 'other', text: state.utterance })
-  if (state.live && state.live !== '(듣는 중…)') turns.push({ who: 'unsure', text: state.live })
+  if (state.live && state.live !== '(듣는 중…)') turns.push({ who: state.liveWho ?? 'unsure', text: state.live })
   const suggestion = suggestionOf(state.result)
   // 문장이 끝나 AI가 해석하는 동안과, AI가 실패해 규칙 답을 보여 줄 때는 상태 줄에 그대로 알린다
   const aiNote = state.analyzing ? ANALYZING_NOTE : state.result?.aiFailed ? `${AI_FAILED_NOTE} · 규칙 답` : ''

@@ -1,7 +1,7 @@
 import { PAGE_SIZE, pages, type Conversation } from '../hud/conversation'
 import { drawChat } from './chatCanvas'
 
-export function drawConversation(g: CanvasRenderingContext2D, data: Conversation, ink: (level: number) => string) {
+export function drawConversation(g: CanvasRenderingContext2D, data: Conversation, ink: (level: number) => string, green = false) {
   function type(size: number, weight = 500) {
     g.font = weight + ' ' + size + 'px "Apple SD Gothic Neo", sans-serif'
   }
@@ -59,7 +59,8 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
     g.fillText(label, x, 31)
   }
 
-  if (data.layout === 'chat') drawChat(g, data.turns, ink, wrapAdvice)
+  if (data.drawTranscript) data.drawTranscript(g, green)
+  else if (data.layout === 'chat') drawChat(g, data.turns, ink, wrapAdvice)
   else data.turns.forEach(({ who, text }, i) => {
     const y = (data.turns.length === 1 ? 95 : 75) + i * 40
     type(20)

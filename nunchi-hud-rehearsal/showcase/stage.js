@@ -97,21 +97,46 @@ async function run(s){
       }catch{if(pending.aborted)return;status='조언 연결 실패'}
       render()
     }
+    let offset=0,confirmed=0,retries=0,lastUpdate=0
     const send=()=>{
+      if(ws.readyState!==WebSocket.OPEN)return
+      if(!audio.ended && performance.now()-lastUpdate>8500){
+        ws.close(4000,'stalled')
+        return
+      }
       const end=Math.min(bytes.byteLength,44+Math.floor(audio.currentTime*16000)*2)
-      while(cursor+8000<=end){ws.send(bytes.slice(cursor,cursor+8000));cursor+=8000}
+      for(let count=0;cursor+8000<=end&&count<2;count++){ws.send(bytes.slice(cursor,cursor+8000));cursor+=8000}
     }
-    ws=new WebSocket('ws://'+location.host+'/parenting/scribe')
-    ws.onclose=()=>{if(!signal.aborted&&!audio.ended)fail('전사 연결 실패')}
     audio.onended=()=>{
       send()
       clearInterval(timer)
       setTimeout(()=>{if(!signal.aborted){clean();if(!history.length)fail('전사 결과 없음')}},3200)
     }
-    ws.onmessage=({data})=>{
+    function connect(){
+      if(signal.aborted)return
+      ws=new WebSocket('ws://'+location.host+'/parenting/scribe')
+      ws.onclose=event=>{
+        clearInterval(timer)
+        if(signal.aborted||audio.ended)return
+        audio.pause()
+        if(++retries>2||/quota|auth|key|http_40/.test(event.reason)){
+          fail('전사 연결 실패 · '+(event.reason||event.code))
+          return
+        }
+        offset=Math.min(confirmed,audio.currentTime)
+        lastIndex=-1
+        cursor=44+Math.floor(offset*16000)*2
+        draft=[]
+        status='전사 재연결 중'
+        render()
+        setTimeout(connect,400*retries)
+      }
+      ws.onmessage=({data})=>{
+      lastUpdate=performance.now()
       if(signal.aborted)return
       const {type,text,words,segment_index:index}=JSON.parse(data)
       if(type==='ready'){
+        status='실시간'
         render()
         timer=setInterval(send,50)
         audio.play().catch(()=>fail('장면을 다시 눌러 주세요'))
@@ -121,7 +146,7 @@ async function run(s){
       // Use only the synthetic recording's role boundaries. Words come from live STT.
       const rows=[]
       for(const w of words?.length?words:[{text}]){
-        const time=w.end??Math.max(0,audio.currentTime-.45)
+        const time=Number.isFinite(w.end)?offset+w.end:Math.max(0,audio.currentTime-.45)
         const who=(s.roles.findLast(r=>r.start<=time)||s.roles[0]).who
         if(rows.at(-1)?.who===who)rows.at(-1).text+=w.text
         else rows.push({who,text:w.text})
@@ -129,6 +154,7 @@ async function run(s){
       draft=rows.filter(r=>r.text.trim())
       if(type==='diarized_transcript'){
         lastIndex=index
+        if(Number.isFinite(words?.at(-1)?.end))confirmed=offset+words.at(-1).end
         const finalRows=draft
         draft=[]
         for(const row of finalRows){
@@ -139,7 +165,9 @@ async function run(s){
         draft=[]
       }
       render()
+      }
     }
+    connect()
   }catch{fail('재생 실패')}
 }
 if(remote){

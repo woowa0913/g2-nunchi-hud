@@ -1,3 +1,4 @@
+import {roleCounts} from '../src/asr/glassesRole'
 import '../src/bridgePrivacy'
 import {appendTurns,recentSpeech} from './dialogueContext'
 import {earlyCue,sameCue,cueEnd,stillPresent} from './earlyCue'
@@ -9,6 +10,7 @@ import { AudioInputSource, waitForEvenAppBridge, type EvenAppBridge } from '@eve
 import { browserMic } from './browserMic'
 import { runLoop, stopPlayer } from './player'
 import type { Trial } from './loop'
+import {glassesRoles} from '../src/asr/glassesRole'
 import { frames } from './stream'
 import { frameRms, pcmBytesToInt16 } from '../src/asr/segmenter'
 import { parentingLens, preview } from './screen'
@@ -18,6 +20,8 @@ import type { HudView } from '../src/hud/controller'
 import { speakers, type Turn } from './speakers'
 import { createSession } from './session'
 
+declare const __PARENT_DEVICE__:boolean
+const device=typeof __PARENT_DEVICE__!=='undefined'&&__PARENT_DEVICE__
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T
 const source=el<HTMLSelectElement>('source'),quality=el<HTMLSelectElement>('quality'),stats=el('stats')
 const toggle=el<HTMLButtonElement>('toggle'),words=el<HTMLInputElement>('words')
@@ -32,7 +36,7 @@ let trial:Trial|undefined,completion=Promise.resolve()
 if(params.has('loop'))source.value='loop'
 else if(params.get('source')==='text')source.value='text'
 source.onchange=()=>{
-  turns=[];lines.reset();read=readable();pace=pacing();clearTimeout(catchup);answer='';status='탭하여 시작';stats.textContent=''
+  turns=[];lines.reset();read=readable();pace=pacing(device);clearTimeout(catchup);answer='';status='탭하여 시작';stats.textContent=''
   paint()
 }
 const clock=()=>performance.now()
@@ -41,7 +45,7 @@ let bridge:EvenAppBridge|undefined,lens:Awaited<ReturnType<typeof parentingLens>
 let capture:AbortController|undefined
 let socket:WebSocket|undefined
 const lines=captions(glyphs)
-let pace=pacing(),read=readable(),catchup=0
+let pace=pacing(device),read=readable(),catchup=0
 let restarting:{owner:Trial;rows:Turn[]}|undefined
 function screenRows(){
   const view=read(lines.rows(),clock())
@@ -53,8 +57,9 @@ function screenRows(){
   }
   return view.rows
 }
-declare const __PARENT_DEVICE__:boolean
-const device=typeof __PARENT_DEVICE__!=='undefined'&&__PARENT_DEVICE__
+function reportDevice(stage:string){
+  if(device)void fetch('/parenting/status',{method:'POST',body:stage}).catch(()=>{})
+}
 const canvas=document.querySelector('canvas')!
 const present=preview(canvas)
 if(device){
@@ -68,7 +73,7 @@ if(device){
     canvas.toBlob(blob=>{
       if(!blob){sending=false;return}
       const counts=[roles.count,turns.filter(t=>t.who==='me').length,turns.filter(t=>t.who==='other').length,Number(mic)]
-      void fetch('/parenting/frame',{method:'POST',body:blob,headers:{'X-Roles':counts.join(',')},
+      void fetch('/parenting/frame',{method:'POST',body:blob,headers:{'X-SDK-Roles':[roleCounts.self,roleCounts.other,roleCounts.unknown].join(','),'X-Roles':counts.join(',')},
         signal:AbortSignal.timeout(1500)}).catch(()=>{}).finally(()=>{sending=false})
     })
   },220)
@@ -78,18 +83,19 @@ function scheduleCaption(){
   if(refresh)return
   refresh=window.setTimeout(()=>{refresh=0;paint()},105)
 }
+const sdkRoles=glassesRoles()
 let roles=speakers()
 const first=el<HTMLSelectElement>('first')
 const childFirst=()=>!synthetic()&&first.value==='child'
 function remap(){
-  for(const row of turns)if(row.id)row.who=roles.role(row.id,childFirst())
+  for(const row of turns)if(row.id&&!row.sdk)row.who=roles.role(row.id,childFirst())
   lines.reset()
   for(const row of turns)lines.finalize([row])
   paint()
 }
 first.onchange=()=>{
   session.turn()
-  pace=pacing();read=readable()
+  pace=pacing(device);read=readable()
   answer=''
   pending=undefined
   status=session.running?'듣는 중':entered?'일시정지':'탭하여 시작'
@@ -173,7 +179,7 @@ async function reply(text:string,signal:AbortSignal,end:number,who:'me'|'other',
     if(early&&!data.text)return
     if(answer&&data.text&&data.text!==answer&&readUntil>clock()){
       const remaining=readUntil-clock()
-      if(remaining>2400)return
+      if(remaining>(device?450:2400))return
       await new Promise(r=>setTimeout(r,Math.ceil(remaining)))
       if(signal.aborted)return
     }
@@ -184,7 +190,7 @@ async function reply(text:string,signal:AbortSignal,end:number,who:'me'|'other',
     }
     trial?.decisions.push({who,choice:data.choice,text:view.action==='show'?data.text:''})
     const changed=view.action==='show'&&data.text!==answer
-    if(changed)readUntil=clock()+readingTime(data.text)
+    if(changed)readUntil=clock()+(device?1300:readingTime(data.text))
     if(view.action!=='hold'){
       if(view.action==='show')answer=data.text
       clearTimeout(expire)
@@ -257,7 +263,7 @@ function listen(mine:number,retry=true,firstFrame=0){
           void listen(mine,false,startAudio).then(()=>{
             if(mine!==epoch||trial!==owner||!pushAudio)return
             owner.rows=[];owner.decisions=[];owner.latency=undefined;owner.timings=[]
-            pace=pacing();answer='';clearTimeout(expire);pending=undefined
+            pace=pacing(device);answer='';clearTimeout(expire);pending=undefined
             restarting={owner,rows:screenRows()}
             turns=[];lines.reset();read=readable()
             // Drain in order, leaving time for the relay to send its buffers.
@@ -287,7 +293,7 @@ function listen(mine:number,retry=true,firstFrame=0){
         lines.stop()
         session.turn()
         pending=undefined
-        clearTimeout(expire);answer='';pace=pacing()
+        clearTimeout(expire);answer='';pace=pacing(device)
         status='다시 연결 중'
         stats.textContent='전사 연결이 끊겼어요. 재연결 중인 음성은 전송되지 않아요.'
         paint()
@@ -315,6 +321,7 @@ function listen(mine:number,retry=true,firstFrame=0){
       }
       if(type==='ready'){
         ready=true
+        sdkRoles.reset()
         pushAudio=frames(pcm=>{
           if(!current()||ws.readyState!==WebSocket.OPEN)return
           if(ws.bufferedAmount>(trial?512000:64000)){fail('전송 지연');return}
@@ -329,14 +336,15 @@ function listen(mine:number,retry=true,firstFrame=0){
         remap()
       }else if(type==='partial_transcript'&&text){
         revision++
-        const draftParts=roles.group(words,text,childFirst(),false)
+        const draftParts=roles.group(words,text,childFirst(),false,sdkRoles)
         lines.draft(text,draftParts)
+        if(device&&draftParts.at(-1)?.who==='me'){session.turn();pending=undefined}
         if(early&&!early.accepted&&!stillPresent(early.row,draftParts)){
           session.turn();early=undefined
         }
-        if((!answer||clock()+2400>=readUntil)&&quality.value==='fast'&&roles.count>=2&&!early){
+        if(!device&&(!answer||clock()+2400>=readUntil)&&quality.value==='fast'&&roles.count>=2&&!early){
           const cue=gate.observe(draftParts,clock())
-          if(cue?.id&&roles.role(cue.id,childFirst())==='other'){
+          if(cue?.id&&cue.who==='other'){
             const signal=session.turn()
             if(signal){
               early={row:cue,signal,context:appendTurns(turns,...draftParts.slice(0,-1))}
@@ -362,7 +370,7 @@ function listen(mine:number,retry=true,firstFrame=0){
         const time=commit?.end??end
         ends.delete(index)
         last=index
-        const rows=roles.group(words,text,childFirst(),true)
+        const rows=roles.group(words,text,childFirst(),true,sdkRoles)
         // A null word between two fragments from the same speaker is not a speaker change.
         // Keep both voices on screen even if one final segment contains the whole exchange.
         trial?.rows.push(...rows)
@@ -370,6 +378,14 @@ function listen(mine:number,retry=true,firstFrame=0){
         const provisional=early
         early=undefined
         gate.reset()
+        if(device&&(rows.at(-1)?.who!=='other'||(commit&&commit.revision!==revision))){
+          session.turn()
+          pending=undefined
+          turns=appendTurns(turns,...rows)
+          status='듣는 중'
+          paint()
+          return
+        }
         const target=focus(rows)
         const row=rows[target]
         if(childCheck&&rows.length===1&&continueChildCheck(childCheck.row,row,clock()-childCheck.at)){
@@ -445,8 +461,8 @@ function pause(exit=false){
   starting=false
   if(mic||source.value==='mic')void audio(false).catch(()=>{stats.textContent='마이크 종료 확인 필요'})
 
-  clearTimeout(expire);answer='';pace=pacing()
-  if(exit){lines.reset();read=readable();pace=pacing();clearTimeout(catchup);turns=[];entered=false}
+  clearTimeout(expire);answer='';pace=pacing(device)
+  if(exit){lines.reset();read=readable();pace=pacing(device);clearTimeout(catchup);turns=[];entered=false}
   status=exit?'탭하여 시작':'일시정지'
   stats.textContent=exit?'대화 종료':'일시정지 · 새 전사와 AI 요청 중단'
   paint()
@@ -481,7 +497,7 @@ async function start(){
         readUntil=0
         completion=Promise.resolve()
         clearTimeout(expire)
-        turns=[];lines.reset();read=readable();pace=pacing();clearTimeout(catchup);answer='';pending=undefined
+        turns=[];lines.reset();read=readable();pace=pacing(device);clearTimeout(catchup);answer='';pending=undefined
         status='연결 중';stats.textContent='Scribe 연결 중';paint()
         await listen(mine,true)
         if(active()){status='테스트 중';stats.textContent='음성 파일 전사 중';paint()}
@@ -515,7 +531,9 @@ async function start(){
       })
       if(mine!==epoch)return
     }
+    reportDevice('starting-scribe')
     await listen(mine)
+    reportDevice('scribe-ready')
     if(mine!==epoch)return
     if(source.value==='mic')await audio(true)
     if(mine!==epoch)return
@@ -542,7 +560,10 @@ async function start(){
     paint()
   }catch(e){
     if(mine!==epoch)return
-    pause(loop());status='시작 실패';stats.textContent=(e as Error).message;paint()
+    const message=(e as Error).message
+    const kind=!lens?'no-display':message.includes('ElevenLabs')?'scribe-error':'mic-error'
+    reportDevice(kind)
+    pause(loop());status=kind==='no-display'?'안경 연결 확인':kind==='scribe-error'?'전사 연결 실패':'마이크 확인';stats.textContent=message;paint()
   }
 }
 async function memoryOp(operation:'list'|'clear'){
@@ -601,15 +622,25 @@ window.addEventListener('pagehide',()=>{if(!leaving)pause(true)})
 paint()
 void waitForEvenAppBridge().then(async b=>{
   bridge=b
-  lens=await parentingLens(b,frame(),text=>{
+  reportDevice('parent-bridge')
+  for(let i=0;i<3&&!lens;i++){
+    if(i)await new Promise(done=>setTimeout(done,800))
+    lens=await parentingLens(b,frame(),text=>{
     if(pending?.text===text)report()
-  })
+    }).catch(()=>null)
+  }
+  reportDevice(lens?'parent-page':'parent-page-failed')
+  if(!lens){status='안경 연결 확인';stats.textContent='Even 앱에서 G2 연결을 확인하세요'}
   if(!entered&&lens&&!loop()&&source.value!=='text')source.value='mic'
   const fresh=createDebouncer()
   b.onEvenHubEvent(event=>{
     if(event.audioEvent){
       const pcm=event.audioEvent.audioPcm
-      if(pcm?.length&&mic&&session.running&&!starting&&source.value==='mic')pushAudio?.(pcmBytesToInt16(pcm))
+      if(pcm?.length&&mic&&session.running&&!starting&&source.value==='mic'&&pushAudio){
+        const samples=pcmBytesToInt16(pcm)
+        sdkRoles.push(samples.length,event.audioEvent.speakerRole,frameRms(samples))
+        pushAudio(samples)
+      }
       return
     }
     const action=toGlassesAction(event)

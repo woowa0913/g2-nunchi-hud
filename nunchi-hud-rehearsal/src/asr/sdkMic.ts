@@ -3,6 +3,7 @@
 // 소리 출처: 안경 4마이크(AudioInputSource.Glasses, 시작 페이지를 만든 뒤에만) 또는 폰 마이크(AudioInputSource.Phone).
 // 형식은 둘 다 PCM 16kHz s16le mono. 권한은 g2-microphone / phone-microphone.
 import { AudioInputSource, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
+import { glassesRoles } from './glassesRole'
 import { toDbfs, type SpeechMeta } from '../hud/speaker'
 import type { CloudStt } from './cloudStt'
 import type { DiagStore } from './diag'
@@ -11,7 +12,7 @@ import { createSentenceOrder } from './sentenceOrder'
 import { cleanTranscript, createSegmenter, frameRms, normalizeGain, pcmBytesToInt16 } from './segmenter'
 
 export interface MicHandlers {
-  onInterim: (text: string) => void
+  onInterim: (text: string, who?: SpeechMeta['glassesRole']) => void
   /** meta = 덩어리 음량·쉼(화자 구분용). 웹 음성 경로에는 없다 */
   onFinal: (text: string, meta?: SpeechMeta) => void
   onState: (listening: boolean, note?: string) => void
@@ -57,6 +58,7 @@ export function createSdkMic(
   diag: DiagStore,
   /** ElevenLabs 받아쓰기(릴레이 접근 코드가 있을 때). 없거나 실패하면 폰 안 Whisper */
   cloud?: CloudStt,
+  stream?: { start():void; stop():void; push(pcm:Int16Array, role?:string):void },
 ) {
   const label = LABEL[source]
   let listening = false
@@ -91,9 +93,12 @@ export function createSdkMic(
     })
   }
 
+  const roles = glassesRoles()
   const segmenter = createSegmenter(
     (pcm, stats) => {
       const meta: SpeechMeta = { dbfs: toDbfs(stats.voicedRms), peakDbfs: toDbfs(stats.peak), gapMs: stats.gapMs }
+      const who = roles.recent(pcm.length)
+      if (who) meta.glassesRole = who
       diag.segment(meta.dbfs)
       handlers.onInterim('(받아쓰는 중…)')
       const inTurn = order.reserve()
@@ -151,6 +156,7 @@ export function createSdkMic(
   async function stop(by: 'user' | 'model' = 'user') {
     if (!listening) return
     listening = false
+    stream?.stop()
     segmenter.flush()
     await close()
     cloud?.close()
@@ -181,10 +187,14 @@ export function createSdkMic(
       }
       listening = true
       gotAudio = false
+      roles.reset()
       segmenter.reset()
-      if (cloud) {
+      if (stream) {
+        stream.start()
+        handlers.onState(true, label + '로 듣는 중')
+      } else if (cloud) {
         // 클라우드 받아쓰기: Whisper(60MB)는 클라우드가 실패할 때만 읽는다
-        cloud.onPartial = text => handlers.onInterim(text)
+        cloud.onPartial = text => handlers.onInterim(text, roles.recent())
         cloud.warm()
         handlers.onState(true, `${label}로 듣는 중… 말이 끝나면 받아씁니다`)
       } else {
@@ -203,6 +213,8 @@ export function createSdkMic(
     stop,
     /** 대화가 바뀔 때: 하던 말과 아직 받아쓰는 말을 버린다. 듣기는 그대로 둔다 */
     forget() {
+      if (listening && stream) stream.start()
+      roles.reset()
       segmenter.reset()
       order.clear()
     },
@@ -220,6 +232,8 @@ export function createSdkMic(
       gotAudio = true
       lastAudioAt = Date.now()
       diag.audio(audio.audioPcm.length, rms, src)
+      if (stream) return stream.push(pcm, source === AudioInputSource.Glasses ? audio.speakerRole : undefined)
+      if (source === AudioInputSource.Glasses) roles.push(pcm.length, audio.speakerRole, rms)
       segmenter.push(pcm)
     },
     /** 백그라운드에서 돌아왔을 때 소리가 끊겼으면 같은 출처로 다시 연다(Background & Lifecycle 문서 권고). */
@@ -231,6 +245,7 @@ export function createSdkMic(
       if (result !== true) diag.error(`${label}를 다시 열지 못했어요`)
     },
     dispose() {
+      stream?.stop()
       listening = false
       cloud?.close()
       void close()

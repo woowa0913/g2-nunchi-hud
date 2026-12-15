@@ -10,9 +10,9 @@ const lineStep=27
 export const captionTop=59
 // Bottom-align the ongoing conversation. Only a speaker change consumes
 // an extra line. Both the native text block and the bubble use these slots.
-export function captionSlots(rows:Turn[]){
-  const slots:Array<Turn|undefined>=Array(tracks).fill(undefined)
-  let track=tracks-1
+export function captionSlots(rows:Turn[],count=tracks){
+  const slots:Array<Turn|undefined>=Array(count).fill(undefined)
+  let track=count-1
   for(let i=rows.length-1;i>=0&&track>=0;i--){
     slots[track]=rows[i]
     track-=rows[i-1]&&rows[i-1].who!==rows[i].who?2:1
@@ -89,18 +89,18 @@ export function captionRows(input:Turn[],width:Measure){
   return captionSlots(rows).filter((r):r is Turn=>!!r)
 }
 
-export function drawCaptions(g:CanvasRenderingContext2D,rows:Turn[],green:boolean,outlineOnly=false){
+export function drawCaptions(g:CanvasRenderingContext2D,rows:Turn[],green:boolean,outlineOnly=false,compact=false){
   const ink=(n:number)=>green?'rgb(0,'+n+',0)':'rgb('+n+','+n+','+n+')'
   g.save()
   g.font=captionFont
   g.textAlign='left'
   g.textBaseline='alphabetic'
-  const slots=captionSlots(rows)
+  const slots=captionSlots(rows,compact?3:tracks)
   const children=slots.filter((r):r is Turn=>r?.who==='other')
-  const y=(i:number)=>captionTop+14+i*lineStep
+  const y=(i:number)=>compact?71+i*24:captionTop+14+i*lineStep
   if(children.length){
     const top=y(slots.indexOf(children[0]))-17
-    const bottom=top+34+(children.length-1)*lineStep
+    const bottom=top+34+(children.length-1)*(compact?24:lineStep)
     const right=childX+12+Math.min(maxWidth('other'),Math.ceil(Math.max(...children.map(t=>outlineOnly?glyphs(t.text):g.measureText(t.text).width))))
     g.strokeStyle=ink(110)
     g.lineWidth=1.5

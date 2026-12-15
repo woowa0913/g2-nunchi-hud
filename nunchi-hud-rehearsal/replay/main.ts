@@ -12,7 +12,7 @@ import type { MetricName } from './trends'
 import { trendsPage } from './trendsPage'
 
 const JUDGE_CONCURRENCY = 4
-const BY_LABEL = { reply: '추천 일치', llm: 'AI 판단', level: '음량', conflict: '음량과 AI가 엇갈림', default: '정보 없음' }
+const BY_LABEL = { glasses: '안경 화자 판정', reply: '추천 일치', llm: 'AI 판단', level: '음량', conflict: '음량과 AI가 엇갈림', default: '정보 없음' }
 const FINDING_LABEL: Record<Criterion, string> = {
   meaning: '속뜻을 놓치거나 잘못 읽음',
   restraint: '없는 속뜻을 지어냄',

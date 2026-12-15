@@ -20,7 +20,7 @@ export function drawHud(canvas: HTMLCanvasElement, view: HudView, green = false)
   if (view.menu) g.fillText(view.heard, 58, 33)
   g.fillStyle = ink(65)
   g.fillRect(8, 49, 560, 2)
-  if (view.conversation) return drawConversation(g, view.conversation, ink)
+  if (view.conversation) return drawConversation(g, view.conversation, ink, green)
   if (view.recap) return drawRecap(g, view.recap, view.bottom, ink)
   view.bottom.split('\n').forEach((line, i) => {
     const y = 91 + i * 72

@@ -37,3 +37,7 @@ export async function scribeParams(params:URLSearchParams,signal:AbortSignal){
 export function remoteScene(data:object, signal:AbortSignal){
   return post('/api/nunchi',data,signal,13000)
 }
+
+export function devicePost(path:string,body:object,signal:AbortSignal){
+  return post(path,body,signal,13000)
+}

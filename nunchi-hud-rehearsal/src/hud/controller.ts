@@ -112,6 +112,7 @@ export interface HudState {
   mode: Mode
   utterance: string
   /** 말하는 도중의 글자(아직 확정 전). 없으면 빈 문자열 */
+  liveWho?: Speaker
   live: string
   /** 지금까지 들은 말과 화자(오래된 것부터). 탭 데모는 서로 무관한 문장이라 여기에 쌓지 않는다 */
   history: ContextTurn[]
@@ -401,7 +402,12 @@ export function createController(deps: ControllerDeps) {
       }
     },
     /** 말하는 도중의 글자를 대화 줄에만 바로 보여 준다. 디코딩은 문장이 확정되면 한다. */
-    hear(text: string) {
+    hear(text: string, who?: Speaker) {
+      if (who === 'me') {
+        clearAnswers()
+        state.analyzing = false
+      }
+      state.liveWho = who
       state.live = text.trim()
       paint()
     },
@@ -415,9 +421,11 @@ export function createController(deps: ControllerDeps) {
       if (!trimmed) return
       clearNotice()
       state.live = ''
-      const replyMatch = matchShown(trimmed)
+      const sdk = meta?.glassesRole
+      if (sdk || meta?.transcriptOnly) clearAnswers()
+      const replyMatch = sdk || meta?.transcriptOnly ? null : matchShown(trimmed)
       const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
-      const level = replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
+      const level = sdk ?? (replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB))
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
       const limit = contextLimit(state.mode)
       const context = rollingWindow(state.history, limit)
@@ -432,10 +440,20 @@ export function createController(deps: ControllerDeps) {
         }
         return settle(heard, { ...decideSpeaker({ replyMatch, level }), ...(replaced ? { quick: true } : {}) }, null)
       }
+      if (meta?.transcriptOnly && sdk !== 'me') {
+        turn.who = sdk ?? 'unsure'
+        state.heardWho = turn.who
+        state.heardText = trimmed
+        state.analyzing = false
+        paint()
+        return
+      }
+      if (sdk === 'me') return settle(heard, { speaker: sdk, by: 'glasses' }, null)
       state.analyzing = true
       paint()
       let settled = false
       const decide = (result: NuanceResult) => {
+        if (sdk) return { speaker: sdk, by: 'glasses' } as const
         const llm = result.source === 'llm' && !replyOnly ? (result.speaker ?? null) : null
         return decideSpeaker({ replyMatch: null, level, llm, firstTurn: context.length === 0 })
       }
