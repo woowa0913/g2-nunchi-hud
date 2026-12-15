@@ -4,6 +4,7 @@
 //   형식: 답 3개가 서로 다르고, 신호·속뜻·답이 20자에 걸려 잘리지 않음
 //   말투: 답이 편한 반말(존댓말 어미로 끝나지 않음)
 //   감정: 상대 감정을 반대로 읽지 않음 (feel)
+//   사과: "미안해"를 남발하지 않음 (답 3개 중 많아야 1개, 이미 사과했으면 또 하지 않음)
 //   추천: 가장 높게 추천한 답이 맞는 태도를 담고(good), 무시·변명하는 답이 아님(bad)
 // 실행: npm run couple:eval [-- --llm] [-- --repeat 2]   결과: e2e-shots/corpus/couple-eval[-llm].md (키는 출력하지 않음)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -27,6 +28,7 @@ function llmOptions(): DecodeOptions {
 }
 
 const POLITE_END = /(요|니다|세요|죠|까요)[.?!~…]*$/
+const SORRY = /미안|잘못했|죄송/
 const NEG = new Set(['부정', '비호감', '적개심'])
 const POS = new Set(['긍정', '호감'])
 
@@ -42,6 +44,11 @@ export function grade(c: CoupleCase, r: NuanceResult): string[] {
   if (c.feel === 'pos' && NEG.has(r.emotion)) fails.push(`감정: 좋은 말을 ${r.emotion}으로 읽음`)
   if (c.feel === 'plain' && (r.emotion === '적개심' || r.emotion === '비호감')) fails.push(`감정: 평범한 말을 ${r.emotion}으로 읽음`)
   const best = r.replies[r.likability.indexOf(Math.max(...r.likability))] ?? ''
+  // 사과 남발: 답 3개 중 사과가 2개 이상이거나, 가장 높게 추천한 답이 사과 한마디뿐이거나, 이미 사과한 뒤 또 사과를 가장 높게 추천
+  const apologies = r.replies.filter(x => SORRY.test(x))
+  if (apologies.length >= 2) fails.push(`사과: 답 ${apologies.length}개가 사과("${apologies.join('", "')}")`)
+  if (/^(정말 |진짜 )?(미안(해|하다)?|잘못했어|죄송해)[.!]*$/.test(best)) fails.push(`사과: 추천이 사과 한마디뿐("${best}")`)
+  if (SORRY.test(best) && !c.good.test(best) && (c.context ?? []).some(t => t.who === 'me' && SORRY.test(t.text))) fails.push(`사과: 이미 사과했는데 또 사과("${best}")`)
   if (!c.good.test(best)) fails.push(`추천: 맞는 태도가 아님("${best}")`)
   if (c.bad?.test(best)) fails.push(`추천: 피해야 할 답("${best}")`)
   return fails

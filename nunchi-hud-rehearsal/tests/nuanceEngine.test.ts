@@ -142,7 +142,7 @@ describe('오래된 연인 모드 룰 디코딩', () => {
     }) as typeof fetch
     await decodeNuance('괜찮아.', 'COUPLE', { apiKey: 'test-key', fetchImpl })
     expect(prompt).toContain('1년 넘게 사귀어')
-    expect(prompt).toContain('공감과 인정을 먼저')
+    expect(prompt).toContain('습관처럼 하는 사과는 피하고')
   })
 })
 
@@ -623,5 +623,14 @@ describe('HUD 컨트롤러', () => {
     const view = buildView({ mode: 'WORK', utterance: 'x', live: '', history: [], context: [], result, notice: null, demoIndex: 0 })
     expect(view.top).not.toMatch(/%/)
     expect(view.top).toContain('[회사]')
+  })
+})
+
+describe('오래된 연인 모드: 사과는 한 번만', () => {
+  it('둘째 사과부터는 사과 말만 떼고 이유를 남긴다', async () => {
+    const { limitApologies } = await import('../src/services/nuanceEngine')
+    expect(limitApologies(['약속 잊은 게 미안해', '내가 무심했지, 미안해', '미안, 많이 기다렸지'])).toEqual(['약속 잊은 게 미안해', '내가 무심했지', '많이 기다렸지'])
+    expect(limitApologies([{ text: '미안해', likability: 5 }, { text: '정말 미안해', likability: 3 }])).toEqual([{ text: '미안해', likability: 5 }, { text: '정말 미안해', likability: 3 }])
+    expect(limitApologies(['나도 사랑해', '고마워'])).toEqual(['나도 사랑해', '고마워'])
   })
 })
