@@ -51,7 +51,7 @@ export const DIALOGS: Record<'work' | 'love' | 'parent', { menu: string[]; lines
   },
 }
 
-interface Row {
+export interface Row {
   played: boolean
   mode: string
   role: 'other' | 'me'
@@ -71,7 +71,7 @@ const rows: Row[] = []
 const stamp = new Map<number, number>() // 콘솔 번호 → 받은 시각
 let prevHeard = '' // 직전 줄의 확정 글자(화면 다시 그리기에 남아 있는 옛 줄과 구분)
 
-async function poll() {
+export async function poll() {
   const before = lastId()
   await pollConsole()
   const now = Date.now()
@@ -108,18 +108,19 @@ export function cer(ref: string, hyp: string): number {
 }
 
 /** 한 줄을 말하고(가상 마이크) 받아쓰기·첫 추천·다듬은 추천까지 기다린다 */
-async function speak(mode: string, role: 'other' | 'me', text: string, i: number): Promise<Row> {
+export async function speak(mode: string, role: 'other' | 'me', text: string, i: number, pcmOverride?: string): Promise<Row> {
   // 착용자 입은 마이크에 가까워 크게 들린다(화자 구분 근거). 상대는 그대로
-  const pcm = TTS ? (await ttsPcm(text)).path : SPEAKER ? '' : role === 'me' ? levelPcm(makePcm(OUT, `${mode}-${i}-${role}`, text), `${mode}-${i}-me-loud`, 'volume=6dB') : makePcm(OUT, `${mode}-${i}-${role}`, text)
+  const pcm = pcmOverride ?? (TTS ? (await ttsPcm(text)).path : SPEAKER ? '' : role === 'me' ? levelPcm(makePcm(OUT, `${mode}-${i}-${role}`, text), `${mode}-${i}-me-loud`, 'volume=6dB') : makePcm(OUT, `${mode}-${i}-${role}`, text))
   await poll() // 앞 줄의 늦은 화면 갱신을 비운다
   const since = lastId()
-  const played = TTS
-    ? await Promise.all([play(pcm), play(pcm, [], SPEAKER_FFMPEG_INDEX)]).then(() => true, () => false)
-    : SPEAKER ? await sayAloud(role, text) : (await play(pcm), true)
+  // 가상 입력에 넣는 소리를 맥북 스피커에도 같이 튼다(--tts, 또는 ECHO_SPEAKER=1). 앱은 가상 입력만 듣는다
+  const echo = TTS || process.env.ECHO_SPEAKER === '1'
+  let played = true
+  if (SPEAKER && !pcmOverride && !TTS) played = await sayAloud(role, text)
+  else played = await Promise.all([play(pcm), ...(echo ? [play(pcm, [], SPEAKER_FFMPEG_INDEX)] : [])]).then(() => true, () => false)
   const tEnd = Date.now()
-  if (TTS) void silence()
   if (SPEAKER) console.log(`재생 ${played ? '성공' : '실패'} ${new Date(tEnd).toLocaleTimeString('ko-KR')} ${role} ${text}`)
-  if (!SPEAKER) void silence()
+  if (!SPEAKER || TTS || pcmOverride) void silence()
   const row: Row = { played, mode, role, ref: text, heard: '', cer: 1, sttMs: null, firstMs: null, fullMs: null, source: '', stage: '', who: '', replies: [], reasons: '' }
   const deadline = tEnd + 16000
   while (Date.now() < deadline) {
@@ -154,7 +155,7 @@ async function speak(mode: string, role: 'other' | 'me', text: string, i: number
   return row
 }
 
-async function startLocal() {
+export async function startLocal() {
   for (;;) {
     const st = await api<{ status: string; appId: string | null }>('/api/state')
     if (st.status !== 'running' && st.status !== 'starting' && st.status !== 'preparing') break
@@ -176,7 +177,7 @@ async function startLocal() {
   await waitLog(/^NUNCHI_READY/, 0, 60000)
 }
 
-async function enterMode(menu: string[], demo = false, mic: 'mac' | 'glasses' = demo ? 'mac' : 'glasses') {
+export async function enterMode(menu: string[], demo = false, mic: 'mac' | 'glasses' = demo ? 'mac' : 'glasses') {
   // 새로 띄운 앱은 데모 체크가 꺼져 있다. 데모는 맨 마지막에 한 번만 켠다
   if (demo) await phone({ type: 'click', selector: '#demo-mode' })
   for (const a of menu) {
@@ -189,7 +190,7 @@ async function enterMode(menu: string[], demo = false, mic: 'mac' | 'glasses' = 
   await sleep(2500) // 마이크 열고 받아쓰기 연결 미리 받기
 }
 
-async function backToMenu() {
+export async function backToMenu() {
   await input('double_click')
   await sleep(1200)
 }
