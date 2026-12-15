@@ -70,7 +70,8 @@ function toResult(input, answers) {
 /** 이 요청을 Jev로 풀지: 빠른 단계이고 키가 있고, 요청이 고르거나(engine) 기본값이 jev일 때 */
 function wantsJev(input) {
   if (input.stage !== 'fast' || !config.jevKey || !POOLS[input.mode]) return false
-  return (input.engine ?? config.nunchi.fastEngine) === 'jev'
+  if (input.engine) return input.engine === 'jev' // 비교 실측: 요청이 고르면 모드와 상관없이
+  return config.nunchi.fastEngine === 'jev' && config.nunchi.jevModes.includes(input.mode)
 }
 
 /** 실패하면 null(원인 종류만 로그). 부르는 쪽은 OpenAI 빠른 경로로 넘어간다 */
