@@ -415,16 +415,31 @@ export function turnsToHistory(turns: ContextTurn[]): string[] {
   return turns.map(t => `${WHO[t.who]}: ${t.text}`)
 }
 
-function buildPrompt(transcript: string, mode: Mode, history: string[], hint: Speaker | null = null, gapMs: number | null = null): string {
-  const scene = mode === 'WORK' ? '직장·업무 대화' : '소개팅·썸·연인 사이의 대화'
-  const examples =
-    mode === 'WORK'
-      ? '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음'
-      : '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호'
-  const tone =
-    mode === 'WORK'
-      ? '정중한 업무 말투(존댓말)'
-      : '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말'
+interface PromptProfile {
+  /** 어떤 자리의 대화인지 */
+  scene: string
+  /** signal 이름의 참고 예시 */
+  examples: string
+  /** 답변 말투 */
+  tone: string
+}
+
+/** 모드별 LLM 프롬프트 재료. null인 모드는 LLM을 부르지 않고 룰로만 해석한다. */
+const PROMPT_PROFILE: Record<Mode, PromptProfile | null> = {
+  WORK: {
+    scene: '직장·업무 대화',
+    examples: '완곡한 거절, 반어법, 인사치레, 대화 마무리 신호, 맥 못 짚음, 혼자 떠듦, 필터 없음',
+    tone: '정중한 업무 말투(존댓말)',
+  },
+  LOVE: {
+    scene: '소개팅·썸·연인 사이의 대화',
+    examples: '친구 선 긋기, 어장 관리, 질투, 정답 있는 질문, 아무거나 함정, 괜찮지 않음, 바쁨 핑계, 기약 없는 약속, 관심 신호',
+    tone: '다정하고 설레는 말투. 부담스럽거나 느끼하지 않게. 상대가 존댓말이면 존댓말, 반말이면 부드러운 반말',
+  },
+  PARENT: null,
+}
+
+function buildPrompt(transcript: string, { scene, examples, tone }: PromptProfile, history: string[], hint: Speaker | null = null, gapMs: number | null = null): string {
   return [
     `당신은 ${scene}에서 상대가 방금 한 말의 속뜻을 읽어 주는 눈치 코치입니다. 듣는 사람(안경 착용자)이 바로 소리 내어 말할 답을 골라 줍니다.`,
     `아래 순서대로 판단하고, 설명 없이 JSON 객체 하나만 출력하세요.`,
@@ -494,7 +509,7 @@ async function decodeByRelay(transcript: string, mode: Mode, opts: DecodeOptions
   return data.result ? parseLlmJson(JSON.stringify(data.result), mode, turns.length) : null
 }
 
-async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions): Promise<NuanceResult | null> {
+async function decodeByLlm(transcript: string, mode: Mode, profile: PromptProfile, opts: DecodeOptions): Promise<NuanceResult | null> {
   const doFetch = opts.fetchImpl ?? globalThis.fetch
   if (!doFetch || !llmEnabled(opts)) return null
   const openai = opts.apiFormat === 'openai'
@@ -518,7 +533,7 @@ async function decodeByLlm(transcript: string, mode: Mode, opts: DecodeOptions):
         model: opts.model ?? DEFAULT_MODEL,
         // 게이트웨이 모델은 생각 과정(reasoning)에 토큰을 먼저 쓴다. 생각을 끄지 않으면 답이 잘리고 2초 이상 걸린다.
         ...(openai ? { max_tokens: 600, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: 400 }),
-        messages: [{ role: 'user', content: buildPrompt(transcript, mode, history, opts.hint ?? null, opts.gapMs ?? null) }],
+        messages: [{ role: 'user', content: buildPrompt(transcript, profile, history, opts.hint ?? null, opts.gapMs ?? null) }],
       }),
     })
     if (!res.ok) return null
@@ -547,10 +562,9 @@ function llmEnabled(opts: DecodeOptions): boolean {
 }
 
 export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeOptions = {}): Promise<NuanceResult> {
-  // 육아 담당자가 별도 decode를 연결하기 전까지 다른 모드 프롬프트로 보내지 않는다.
-  if (mode === 'PARENT') return decodeByRule(transcript, mode)
-  if (llmEnabled(opts)) {
-    const llm = await decodeByLlm(transcript, mode, opts)
+  const profile = PROMPT_PROFILE[mode]
+  if (profile && llmEnabled(opts)) {
+    const llm = await decodeByLlm(transcript, mode, profile, opts)
     if (llm) return llm
   }
   return decodeByRule(transcript, mode)

@@ -166,7 +166,7 @@ export function buildView(state: HudState): HudView {
   if (notice) {
     return {
       top: notice,
-      mid: mode === 'WORK' ? '회사 눈치 모드' : '연애 눈치 모드',
+      mid: `${MODE_LABEL[mode]} 눈치 모드`,
       bottom: `${GLASSES_HELP.next}\n${GLASSES_HELP.mic}\n${GLASSES_HELP.back}`,
       best: -1,
       heard,

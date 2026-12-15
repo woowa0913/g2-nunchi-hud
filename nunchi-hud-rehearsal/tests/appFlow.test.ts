@@ -141,6 +141,16 @@ describe('대화 화면', () => {
     expect(b.demo.starts).toEqual([])
     expect(b.notices[0]).toContain('맥 G2 Simulator 연결 필요')
   })
+
+  it('데모 대본이 없는 모드는 데모를 켜도 일반 대화로 들어간다', async () => {
+    const { flow, demo } = setup({ demo: true })
+    flow.start()
+    await flow.handle('up')
+    await flow.handle('tap')
+    expect(flow.mode.key).toBe('parenting')
+    expect(flow.mode.demo).toBe(false)
+    expect(demo.starts).toEqual([])
+  })
 })
 
 describe('데모 대화 진행', () => {

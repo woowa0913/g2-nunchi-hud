@@ -174,6 +174,17 @@ describe('LLM 경로와 폴백', () => {
     expect(r.source).toBe('rule')
   })
 
+  it('프롬프트가 없는 모드는 키가 있어도 fetch 없이 룰로 해석한다', async () => {
+    let called = false
+    const fetchImpl = (async () => {
+      called = true
+      return new Response('{}')
+    }) as typeof fetch
+    const r = await decodeNuance(text, 'PARENT', { apiKey: 'test-key', fetchImpl })
+    expect(called).toBe(false)
+    expect(r.source).toBe('rule')
+  })
+
   it('네트워크 오류면 룰 폴백', async () => {
     const fetchImpl = (async () => {
       throw new Error('offline')
