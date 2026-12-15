@@ -137,7 +137,9 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
       }
     }
     socket.onerror = () => console.warn('[stt] 실시간 연결 오류')
-    socket.onclose = () => {
+    socket.onclose = (ev?: CloseEvent) => {
+      // 닫힌 까닭(코드·서버 사유)만 남긴다. 받아쓴 글자는 남기지 않는다
+      if (ws === socket) console.warn(`[stt] 실시간 연결 닫힘 ${open ? '(사용 중)' : '(열리기 전, 1분 일괄 받아쓰기)'} code=${ev?.code ?? '-'} ${String(ev?.reason ?? '').slice(0, 80)}`)
       if (!open) markDown() // 열리기 전에 닫힘 = 이 기기에서 막힘
       drop(socket)
     }
