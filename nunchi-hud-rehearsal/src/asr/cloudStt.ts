@@ -6,6 +6,7 @@
 // 소리는 말소리 덩어리(앞 0.3초 포함)만 보내고 조용한 구간은 보내지 않는다(요금·개인정보).
 
 import { toBase64, type RelayStt, type SttToken } from '../services/relayStt'
+import { firstText } from './firstText'
 
 export interface CloudSttDeps {
   relay: Pick<RelayStt, 'token' | 'batch'>
@@ -31,6 +32,8 @@ export interface CloudStt {
   close(): void
 }
 
+/** 실시간 확정을 이만큼 기다려도 안 오면 일괄 받아쓰기를 함께 띄운다(보통 확정은 0.2~0.6초) */
+const HEDGE_MS = 1200
 const COMMIT_WAIT_MS = 2500
 /** 실시간이 실패하면 이 시간 동안은 일괄 경로만 쓴다 */
 const REALTIME_COOLDOWN_MS = 60_000
@@ -183,14 +186,16 @@ export function createCloudStt(deps: CloudSttDeps): CloudStt {
     },
     async finish(pcm) {
       inSegment = false
-      const rt = await commit(true)
-      if (rt !== null) {
+      const rt = commit(true)
+      // 실시간 확정이 HEDGE_MS 안에 안 오면 일괄 받아쓰기를 같이 띄우고 먼저 온 글자를 쓴다(확정 지연 2.5초+일괄 4초를 겹침)
+      const early = await Promise.race([rt, new Promise<undefined>(r => setTimeout(r, HEDGE_MS))])
+      if (typeof early === 'string') {
         lastPath = 'realtime'
-        return rt
+        return early
       }
-      const b = await deps.relay.batch(pcm)
-      if (b !== null) lastPath = 'batch'
-      return b
+      const won = await firstText(rt, deps.relay.batch(pcm))
+      if (won) lastPath = won.which === 0 ? 'realtime' : 'batch'
+      return won?.text ?? null
     },
     discard() {
       inSegment = false
