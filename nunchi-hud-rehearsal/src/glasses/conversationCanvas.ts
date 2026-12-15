@@ -78,16 +78,18 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
   if (summary) g.fillText(fit(summary, pages(s) > 1 ? 474 : 538), 18, 166)
   if (s.kind === 'message') {
     type(23, 650)
-    g.fillStyle = ink(248)
-    const text = s.text.replace(/\s+/g, ' ').trim()
-    const first = fit(text, 534)
-    const y = (s.reason ? 229 : 219) - (first === text ? 0 : 17)
-    if (first === text) g.fillText(text, 20, y)
-    else {
-      const cut = first.lastIndexOf(' ') > first.length * .6 ? first.lastIndexOf(' ') : first.length - 1
-      g.fillText(text.slice(0, cut), 20, y)
-      g.fillText(fit(text.slice(cut), 534), 20, y + 36)
-    }
+    const long = s.text.includes('\n') || g.measureText(s.text).width > 534
+    if (long) type(20, 500)
+    const rows = wrapAdvice(s.text, t => g.measureText(t).width, 534)
+    const limit = s.reason ? 3 : 4
+    const visible = rows.slice(0, limit)
+    if (rows.length > limit) visible[limit - 1] = fit(visible[limit - 1] + '…', 534)
+    const center = s.reason ? 234 : 221
+    const gap = 32
+    g.fillStyle = ink(long ? 215 : 248)
+    visible.forEach((row, i) => {
+      g.fillText(row, 20, center + (i - (visible.length - 1) / 2) * gap)
+    })
     return
   }
   if (pages(s) > 1) g.fillText((data.page + 1) + ' / ' + pages(s), 505, 166)
@@ -131,4 +133,30 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
       g.fillText('추천', x + 12, y - 1)
     }
   })
+}
+
+// Preserve deliberate line breaks, otherwise prefer whole words over split Korean syllables.
+export function wrapAdvice(text: string, width: (value: string) => number, max: number): string[] {
+  const lines: string[] = []
+  for (const paragraph of text.trim().split(/\n+/)) {
+    let current = ''
+    for (const word of paragraph.trim().split(/\s+/)) {
+      const next = current ? current + ' ' + word : word
+      if (width(next) <= max) {
+        current = next
+        continue
+      }
+      if (current) lines.push(current)
+      current = ''
+      for (const ch of word) {
+        if (current && width(current + ch) > max) {
+          lines.push(current)
+          current = ''
+        }
+        current += ch
+      }
+    }
+    if (current) lines.push(current)
+  }
+  return lines
 }

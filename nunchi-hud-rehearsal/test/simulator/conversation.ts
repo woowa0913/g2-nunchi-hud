@@ -33,8 +33,14 @@ const scenes: Conversation[] = [
     {who:'me',text:'지금 양치하고 나면 뭉치랑 그림책 한 권 더 읽을까?'},
     {who:'other',text:'아직 뭉치 집을 다 못 지었으니까 조금만 더 놀래.'},
   ]},
+  {...common,suggestion:{kind:'message',text:[
+    '뭉치랑 놀던 시간이 끝나는 게 아쉬운가 봐요.',
+    '“뭉치랑 더 놀고 싶었구나” 하고 잠깐 기다려 주세요.',
+    '아이가 고개를 끄덕이면 “뭉치도 양치하러 갈까?”',
+    '하고 놀이를 욕실까지 이어 보세요.',
+  ].join('\n')}},
 ]
-let i=2
+let i=scenes.length - 1
 let lens: Awaited<ReturnType<typeof createGlassesPage>> = null
 function show(index: number) {
   i=index

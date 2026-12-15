@@ -1,3 +1,4 @@
+import { wrapAdvice } from '../src/glasses/conversationCanvas'
 import { describe, expect, it } from 'vitest'
 import { createConversationPresenter, conversation, pages, suggestionOf } from '../src/hud/conversation'
 import { createController } from '../src/hud/controller'
@@ -52,4 +53,9 @@ describe('눈치코치 공통 대화', () => {
     expect(c.state.selected).toBe(1)
     expect(conversation(c.state, '듣는 중', 0).suggestion).toMatchObject({ reasons:['제안','공감'] })
   })
+})
+
+it('긴 조언은 어절과 명시한 줄바꿈을 지키고 긴 단어도 폭 안에 맞춘다', () => {
+  expect(wrapAdvice('뭉치랑 더 놀고 싶어\n양치하러가자', s => s.length, 5))
+    .toEqual(['뭉치랑 더', '놀고 싶어', '양치하러가', '자'])
 })
