@@ -25,7 +25,8 @@ let calib = loadCalib()
 let bridge: EvenAppBridge | null = null
 // 화면 흐름(모드 선택 ↔ 대화). 컨트롤러보다 늦게 만들어지므로 늦게 묶는다.
 let flow: AppFlow | null = null
-const inMenu = () => flow?.screen === 'menu'
+// 모드 선택·시작 질문 화면이 떠 있는 동안은 대화 화면을 그리지 않는다
+const inMenu = () => flow?.screen === 'menu' || flow?.screen === 'ask'
 
 const chat = createConversationPresenter((frame, state) => {
   renderPreview(frame, state)
@@ -42,7 +43,7 @@ const capture = import.meta.env.DEV
 const decodeForEntry: ControllerDeps['decode'] = (transcript, mode, context, extra) =>
   flow?.mode.decode?.(transcript, mode, context, extra) ??
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
-  decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly })
+  decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly, ctx: extra?.ctx })
 
 const controller = createController({
   calib: () => calib,
@@ -79,13 +80,24 @@ const controller = createController({
           reasons: state.result?.suggestion?.kind === 'choices' ? (state.result.suggestion.reasons ?? []) : [],
           heardWho: state.heardWho ?? null,
           selected: state.selected ?? -1,
+          // 회사 모드: 상단 표시·추천별 유형·상대/자리/유형 판단(시뮬레이터 시험용)
+          badge: state.badge ?? null,
+          styles: state.result?.styles ?? [],
+          work: workSnapshot(),
           ...view,
         }),
     )
   },
 })
 
+function workSnapshot() {
+  const c = controller.coach
+  return c ? { partner: c.partner, partnerBy: c.partnerBy, place: c.place, placeBy: c.placeBy, style: c.style, picks: c.picks.length, turns: c.turns } : null
+}
+
 function submitHeard(text: string, meta?: SpeechMeta) {
+  // 시작 질문에 답하지 않고 대화가 시작되면 남은 질문은 건너뛴다(상대·자리는 AI가 대화로 판단)
+  flow?.skipAsk()
   capture?.heard(text, meta)
   void controller.submit(text, meta)
 }
@@ -167,7 +179,7 @@ mountUi({
   onMode: () => void appFlow.handle('down'),
   onUp: () => void appFlow.handle('up'),
   onBack: () => void appFlow.handle('double'),
-  onSubmit: text => { if (!inMenu()) submitHeard(text) },
+  onSubmit: text => { if (flow?.screen !== 'menu') submitHeard(text) },
   onReset: newConversation,
   onMic: () => void appFlow.handle('mic'),
   onMicSource: prefer => void mic.setPrefer(prefer),

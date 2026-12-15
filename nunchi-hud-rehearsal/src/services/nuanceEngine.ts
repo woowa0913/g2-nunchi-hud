@@ -6,6 +6,7 @@
 
 import { decodeTwoStage } from './relayDecode'
 import type { Speaker } from '../hud/speaker'
+import { isStyle, readJudgment, type ReplyStyle, type WorkCtx, type WorkJudgment } from '../hud/workCoach'
 
 export type Mode = 'WORK' | 'LOVE' | 'PARENT' | 'BLIND_DATE' | 'COUPLE'
 
@@ -44,6 +45,10 @@ export interface NuanceResult {
   stage?: 'fast' | 'full'
   /** AI를 불렀는데 실패해서 규칙으로 답했다("AI 응답 없음" 표시) */
   aiFailed?: boolean
+  /** 회사 모드: 추천 답마다의 유형(replies와 같은 순서, 모르면 undefined) */
+  styles?: (ReplyStyle | undefined)[]
+  /** 회사 모드: 다듬는 단계가 낸 상대·자리 판단과 상태 메모 */
+  work?: WorkJudgment
 }
 
 /** 앞 대화 한 줄과 잠정 화자 */
@@ -806,6 +811,11 @@ export function decodeByRule(transcript: string, mode: Mode): NuanceResult {
 
 /** 문맥으로 넘기는 앞 대화의 최대 개수와 한 문장 최대 길이 */
 export const MAX_CONTEXT_TURNS = 6
+/** 회사 모드 기억 창: 7턴(새 턴이 오면 가장 오래된 1턴을 버린다). 다른 모드는 6턴 그대로 */
+export const WORK_CONTEXT_TURNS = 7
+export function contextLimit(mode: Mode): number {
+  return mode === 'WORK' ? WORK_CONTEXT_TURNS : MAX_CONTEXT_TURNS
+}
 const MAX_CONTEXT_CHARS = 200
 
 export interface DecodeOptions {
@@ -828,6 +838,8 @@ export interface DecodeOptions {
   gapMs?: number | null
   /** 직전에 안경에 보여 준 추천 답 */
   shownReplies?: string[]
+  /** 회사 모드 상대·자리·답변 유형·메모(중계만 쓴다) */
+  ctx?: WorkCtx
   /** 개발 서버 프록시가 키를 붙여 주는 경우 true. 이때는 apiKey 없이도 LLM을 부른다 */
   keyViaProxy?: boolean
   /** 이 발화보다 앞서 들은 말들(오래된 것부터). LLM 경로에서만 쓰인다 */
@@ -1005,7 +1017,21 @@ export function parseLlmJson(raw: string, mode: Mode, contextTurns: number): Nua
     contextTurns,
     ruleId: 'llm',
     ...(obj.speaker === 'me' || obj.speaker === 'other' || obj.speaker === 'unsure' ? { speaker: obj.speaker } : {}),
+    ...(mode === 'WORK' ? workFields(obj, replySet.replies) : {}),
   }
+}
+
+/** 회사 모드: 답마다 붙은 유형(style)을 고친 답 글자로 찾아 같은 순서로 맞추고, 판단·메모를 읽는다 */
+function workFields(obj: Record<string, unknown>, replies: string[]): Pick<NuanceResult, 'styles' | 'work'> {
+  const byText = new Map<string, ReplyStyle>()
+  if (Array.isArray(obj.replies)) {
+    for (const item of obj.replies) {
+      const o = item as { text?: unknown; style?: unknown }
+      if (o && typeof o === 'object' && isStyle(o.style)) byText.set(clampLine(o.text, ''), o.style)
+    }
+  }
+  const styles = replies.map(r => byText.get(r))
+  return { ...(styles.some(Boolean) ? { styles } : {}), ...(readJudgment(obj) ? { work: readJudgment(obj) } : {}) }
 }
 
 /** 중계 응답 제한 시간(다듬은 답 full 기준). 서버 첫 호출(콜드 스타트)과 모델 응답을 합친 시간을 덮는다. 빠른 답은 서버가 6초에 끊는다 */
@@ -1081,7 +1107,7 @@ export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeO
   if (opts.apiFormat === 'relay') {
     if (!opts.apiUrl) throw new Error('중계 주소(apiUrl)가 없어요')
     llm = await decodeTwoStage(
-      { transcript, mode, turns: (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS), hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] },
+      { transcript, mode, turns: (opts.turns ?? []).slice(-contextLimit(mode)), hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [], ...(opts.ctx ? { ctx: opts.ctx } : {}) },
       { url: opts.apiUrl, code: opts.relayCode ?? '', fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? RELAY_TIMEOUT_MS, parse: parseLlmJson, onEarly: opts.onEarly },
     )
   } else if (profile) {

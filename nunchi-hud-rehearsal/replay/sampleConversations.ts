@@ -17,7 +17,7 @@ export function sampleConversations(now: Date): Sample[] {
 /** 화면이 다루는 상태를 하나씩 담은 짧은 대화 */
 function detailedConversations(now: Date): Sample[] {
   return [
-    sample({ daysAgo: 24, mode: 'WORK', label: '일잘러', engine: '룰', scored: true }, now, [
+    sample({ daysAgo: 24, mode: 'WORK', label: '회사', engine: '룰', scored: true }, now, [
       byRule('검토해 볼게요.', { reviews: {} }),
       spoken('걸리는 점 있으실까요?', 1),
       byRule('일정이 좀 빠듯하긴 한데요.', { finds: ['meaning'], reason: '일정을 미루고 싶다는 뜻을 찾지 못했습니다.', reviews: { meaning: true } }),
@@ -36,7 +36,7 @@ function detailedConversations(now: Date): Sample[] {
       spoken('오늘 즐거웠어요', 2),
       heard('다음엔 제가 살게요.', { signal: '애프터 신호', intent: '또 만나고 싶어요', replies: ['그럼 다음 주 어때?', '좋아, 기대할게', '맛집 찾아 둘게'], ms: [900, 2500] }, { finds: ['tone'], reason: '처음 만난 사이인데 추천이 반말입니다.', reviews: { tone: true } }),
     ]),
-    sample({ daysAgo: 14, mode: 'WORK', label: '경청 모드', engine: RELAY, scored: true }, now, [
+    sample({ daysAgo: 14, mode: 'WORK', label: '회사', engine: RELAY, scored: true }, now, [
       heard('이번 건은 혼자 하기 벅차네요.', { signal: '도움 요청', intent: '일을 나눠 주길 바라요', replies: ['어떤 부분이 힘드세요?', '같이 나눠서 해 볼까요?', '혼자 많이 하셨네요'], ms: [1000, 2900] }),
       aiFailed('회의가 너무 길어지네요.', { finds: ['meaning'], reason: '회의를 끝내고 싶다는 뜻을 찾지 못했습니다.', reviews: {} }),
       aiFailed('검토해 볼게요.', { finds: ['tone'], reason: '추천이 조금 재촉하는 말투입니다.', reviews: { tone: false } }),
@@ -54,7 +54,7 @@ function detailedConversations(now: Date): Sample[] {
       spoken('옆에서 기다릴게', 1),
       heard('이거 안 돼!', { signal: '도움 신호', intent: '잘 안돼서 속상해요', replies: ['잘 안돼서 속상했지', '같이 해 볼까?', '어디가 어려워?'], ms: [1000, 2600] }),
     ]),
-    sample({ daysAgo: 6, mode: 'WORK', label: '일잘러', engine: RELAY, scored: true }, now, [
+    sample({ daysAgo: 6, mode: 'WORK', label: '회사', engine: RELAY, scored: true }, now, [
       heard('시간 되실 때 한번 봐 주세요.', { signal: '완곡한 재촉', intent: '빨리 봐 주길 바라요', replies: ['오늘 안에 보겠습니다', '언제까지 필요하세요?', '지금 바로 볼게요'], ms: [700, 2000] }),
       spoken('언제까지 필요하세요?', 1),
       heard('내일 오전이면 좋겠어요.', { signal: '분명한 요청', intent: '내일 오전이 마감이에요', replies: ['오전까지 드리겠습니다', '10시까지 괜찮으세요?', '먼저 초안 드릴게요'], ms: [600, 1900] }),
@@ -98,7 +98,7 @@ interface Story {
 }
 
 const STORIES: Record<Mode, Story> = {
-  WORK: { label: '일잘러', flawed: [5, 5, 4, 4, 3, 2, 2, 1], failed: [2, 2, 1, 1, 1, 0, 0, 0], spoken: [2, 2, 3, 3, 4, 4, 5, 5], firstAnswer: [1.9, 1.8, 1.6, 1.5, 1.3, 1.1, 1.0, 0.9], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
+  WORK: { label: '회사', flawed: [5, 5, 4, 4, 3, 2, 2, 1], failed: [2, 2, 1, 1, 1, 0, 0, 0], spoken: [2, 2, 3, 3, 4, 4, 5, 5], firstAnswer: [1.9, 1.8, 1.6, 1.5, 1.3, 1.1, 1.0, 0.9], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },
   LOVE: { label: '썸·연인', flawed: [4, 3, 4, 3, 3, 2, 3, 2], failed: [2, 1, 1, 2, 1, 0, 1, 0], spoken: [1, 1, 3, 2, 3, 4, 3, 4], firstAnswer: [2.0, 1.9, 1.7, 1.8, 1.4, 1.2, 1.1, 1.0], sentences: [12, 6, 12, 12, 12, 12, 12, 12] },
   BLIND_DATE: { label: '소개팅', flawed: [5, 5, 0, 5, 4, 5, 3, 3], failed: [2, 2, 0, 1, 1, 1, 0, 0], spoken: [1, 2, 0, 2, 2, 1, 3, 3], firstAnswer: [2.1, 1.9, 0, 1.6, 1.5, 1.4, 1.1, 1.1], sentences: [12, 12, 0, 12, 12, 12, 12, 12] },
   COUPLE: { label: '오래된 연인', flawed: [6, 5, 6, 5, 3, 3, 2, 2], failed: [1, 2, 2, 1, 1, 1, 0, 0], spoken: [1, 1, 2, 2, 4, 3, 4, 5], firstAnswer: [1.9, 1.9, 1.8, 1.6, 1.4, 1.2, 1.2, 1.0], sentences: [12, 12, 12, 12, 12, 12, 12, 12] },

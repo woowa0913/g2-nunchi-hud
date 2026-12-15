@@ -3,14 +3,16 @@
 // - 대화: 들어오면 마이크 자동 켜짐, 탭 = 예시(데모 모드는 데모 대화), 길게 = 마이크 끄기/켜기,
 //   두 번 탭 = 모드 선택으로(마이크·데모 멈춤), 밀기 = 아무 동작 없음(링이 스쳐 모드가 바뀌던 문제)
 // - 복귀(시스템 메뉴·백그라운드에서 돌아옴): 대화 중이면 마이크를 되살리고, 꺼져 있었으면 다시 켠다
+// - 시작 질문(회사: 상대·자리): 들어가면 마이크를 켠 채 질문을 띄운다. 위/아래 = 고르기, 탭 = 답(건너뛰기 포함),
+//   두 번 탭 = 모드 선택으로. 답하지 않고 대화가 시작되면(말이 들어오면) 남은 질문은 건너뛰고 AI가 판단한다(skipAsk)
 import type { Controller, HudView } from './controller'
 import { DEMO_SCRIPTS } from './demo'
-import { APP_MODES, menuView, moveMenu, resolveEntry, type AppMode, type Entry } from './modes'
+import { APP_MODES, askView, menuView, moveMenu, resolveEntry, type AppMode, type Entry } from './modes'
 
 export type FlowInput = 'tap' | 'up' | 'down' | 'double' | 'mic' | 'resume'
 
 export interface FlowDeps {
-  controller: Pick<Controller, 'enter' | 'tap'>
+  controller: Pick<Controller, 'enter' | 'tap' | 'choose' | 'start'>
   /** 대화 화면에 들어갈 때마다, 화면을 그리기 전에 부른다 */
   onEnterChat?: () => void
   mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
@@ -30,12 +32,18 @@ export interface FlowDeps {
 }
 
 export function createAppFlow(deps: FlowDeps) {
-  let screen: 'menu' | 'chat' = 'menu'
+  let screen: 'menu' | 'ask' | 'chat' = 'menu'
+  let askStep = 0
+  let askIndex = 0
   let index = 0
   let root = 0
   let parent: AppMode | undefined
   let current: Entry & { demo: boolean } = { ...resolveEntry(APP_MODES[0]), demo: false }
-  const menu = () => menuView(index, parent)
+  const question = () => current.ask?.[askStep]
+  const menu = () => {
+    const q = question()
+    return screen === 'ask' && q ? askView(current.mode, current.label, q, askIndex, askStep, current.ask!.length) : menuView(index, parent)
+  }
   const show = () => deps.showMenu(menu())
   function upLevel() {
     parent = undefined
@@ -78,11 +86,34 @@ export function createAppFlow(deps: FlowDeps) {
     current = { ...entry, key: entry.key + (demo ? '-demo' : ''), demo }
     screen = 'chat'
     const mine = ++generation
-    log(`NUNCHI_SCREEN chat ${current.key}`)
+    const asking = !demo && Boolean(entry.ask?.length)
+    screen = asking ? 'ask' : 'chat'
+    askStep = askIndex = 0
+    log(`NUNCHI_SCREEN ${screen} ${current.key}`)
     deps.onEnterChat?.()
     deps.controller.enter(entry.mode, demo, entry.variant)
+    if (asking) show()
     await micOn()
     if (mine === generation && current.demo) await startDemo(mine)
+  }
+
+  /** 시작 질문을 끝내고 대화 화면을 그린다 */
+  function finishAsk() {
+    if (screen !== 'ask') return
+    screen = 'chat'
+    log(`NUNCHI_SCREEN chat ${current.key}`)
+    deps.controller.start()
+  }
+
+  function answer() {
+    const q = question()
+    if (!q) return finishAsk()
+    deps.controller.choose(q.key, q.options[askIndex]?.value ?? null)
+    log(`NUNCHI_ASK ${q.key} ${q.options[askIndex]?.value ?? 'skip'}`)
+    askStep++
+    askIndex = 0
+    if (question()) show()
+    else finishAsk()
   }
 
   async function backToMenu() {
@@ -109,7 +140,26 @@ export function createAppFlow(deps: FlowDeps) {
       show()
       log('NUNCHI_SCREEN menu')
     },
+    /** 질문에 답하지 않고 대화가 시작됐다: 남은 질문은 건너뛴다(AI가 대화로 판단) */
+    skipAsk() {
+      if (screen === 'ask') log('NUNCHI_ASK skipped-by-speech')
+      finishAsk()
+    },
     async handle(input: FlowInput) {
+      if (screen === 'ask') {
+        const n = question()?.options.length ?? 1
+        if (input === 'up' || input === 'down') {
+          askIndex = moveMenu(askIndex, input === 'up' ? -1 : 1, n)
+          show()
+        } else if (input === 'tap') answer()
+        else if (input === 'double') await backToMenu()
+        else if (input === 'mic') await deps.mic.toggle()
+        else if (input === 'resume') {
+          await deps.mic.recover()
+          await micOn()
+        }
+        return
+      }
       if (screen === 'menu') {
         if (input === 'up' || input === 'down') {
           index = moveMenu(index, input === 'up' ? -1 : 1, parent?.children?.length)

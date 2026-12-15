@@ -25,12 +25,38 @@ export function drawConversation(g: CanvasRenderingContext2D, data: Conversation
   }
   type(21, 650)
   g.fillStyle = ink(216)
-  g.fillText(fit(data.title, 353), 58, 33)
+  const title = fit(data.title, data.badge ? 150 : 353)
+  g.fillText(title, 58, 33)
+  const titleEnd = 58 + g.measureText(title).width
   type(16)
   g.fillStyle = ink(143)
   const sx = 556 - g.measureText(data.status).width
   g.fillText(data.status, sx, 31)
   mark(sx - 12, 25, 3, true)
+  if (data.badge) drawBadge(data.badge, titleEnd + 18, sx - 26)
+
+  // 제목과 상태 사이 빈 곳의 가운데에 작게(대화·추천 줄을 가리지 않는다)
+  function drawBadge(text: string, left: number, right: number) {
+    type(15, 600)
+    const label = fit(text, Math.max(0, right - left - 16))
+    if (!label || right - left < 40) return
+    const w = g.measureText(label).width
+    const x = Math.max(left + 8, Math.min((576 - w) / 2, right - 8 - w))
+    g.strokeStyle = ink(96)
+    g.lineWidth = 1
+    // roundRect는 오래된 WebView에 없어 arcTo로 그린다
+    const l = x - 8, r = x + w + 8
+    g.beginPath()
+    g.moveTo(l + 12, 14)
+    g.arcTo(r, 14, r, 38, 12)
+    g.arcTo(r, 38, l, 38, 12)
+    g.arcTo(l, 38, l, 14, 12)
+    g.arcTo(l, 14, r, 14, 12)
+    g.closePath()
+    g.stroke()
+    g.fillStyle = ink(196)
+    g.fillText(label, x, 31)
+  }
 
   data.turns.forEach(({ who, text }, i) => {
     const y = (data.turns.length === 1 ? 95 : 75) + i * 40

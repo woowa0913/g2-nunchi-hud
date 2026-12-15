@@ -14,6 +14,8 @@ export interface Conversation {
   suggestion?: Suggestion
   page: number
   selected?: number
+  /** 상단 가운데 작은 표시(회사 모드: 상대 · 자리 · 답변 유형). 없으면 그리지 않는다 */
+  badge?: string
 }
 
 export const PAGE_SIZE = 3
@@ -43,6 +45,7 @@ export function conversation(state: HudState, status: string, page: number): Con
     title: [MODE_LABEL[state.mode], state.variant, state.demo && '데모'].filter(Boolean).join('  ·  '),
     status: aiNote || status, turns: turns.slice(-2), suggestion, selected: state.selected,
     page: Math.max(0, Math.min(page, pages(suggestion) - 1)),
+    ...(state.badge ? { badge: state.badge } : {}),
   }
 }
 
