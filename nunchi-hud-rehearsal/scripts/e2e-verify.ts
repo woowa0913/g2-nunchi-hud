@@ -145,7 +145,7 @@ async function main() {
   })
   await sleep(800)
   const shotIdle = await screenshot('0-idle')
-  check(renders().length > 0 && renders()[0].top.startsWith('Nunchi HUD'), '시작 화면 렌더링')
+  check(renders().length > 0 && renders()[0].top.startsWith('Nunchi Coach'), '시작 화면 렌더링')
   check(
     renders()[0].bottom === '탭: 예시 문장\n위로 밀기: 회사↔연애\n아래로 밀기: 새 대화',
     '첫 화면 안내 = 실제 조작(탭·위로·아래로 밀기)',
@@ -193,7 +193,7 @@ async function main() {
   // 아래로 밀기: 새 대화(지난 말·결과 비움, 첫 화면)
   from = renders().length
   await input('down')
-  const reset = await waitForRender('새 대화', x => x.utterance === '' && x.top.startsWith('Nunchi HUD'), from)
+  const reset = await waitForRender('새 대화', x => x.utterance === '' && x.top.startsWith('Nunchi Coach'), from)
   check(reset.heard === '' && reset.mode === 'WORK', '아래로 밀기: 새 대화, 모드 유지')
   await sleep(800)
   await screenshot('7-new-conversation')

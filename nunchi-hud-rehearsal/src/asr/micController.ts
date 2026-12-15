@@ -2,6 +2,7 @@
 // 마이크를 못 열면 다른 경로를 한 번 더 시도한다. 둘 다 안 되면 경로별 이유를 화면에 그대로 보여 준다.
 import { AudioInputSource, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import { createBrowserSpeech } from './browserSpeech'
+import type { CloudStt } from './cloudStt'
 import type { SpeechMeta } from '../hud/speaker'
 import type { DiagStore } from './diag'
 import { createLocalWhisper } from './localWhisper'
@@ -12,7 +13,13 @@ export interface MicView {
   setMic(listening: boolean, note: string, disabled?: boolean): void
 }
 
-export function createMicController(speech: { hear(t: string): void; submit(t: string, meta?: SpeechMeta): void }, view: MicView, diag: DiagStore) {
+export function createMicController(
+  speech: { hear(t: string): void; submit(t: string, meta?: SpeechMeta): void },
+  view: MicView,
+  diag: DiagStore,
+  /** ElevenLabs 받아쓰기(안경·폰 SDK 마이크만). 한 번에 한 마이크만 열리므로 같이 쓴다 */
+  cloud?: CloudStt,
+) {
   const whisper = createLocalWhisper() // 안경·폰 마이크가 모델 하나를 같이 쓴다
   let g2: SdkMic | null = null
   let phone: SdkMic | null = null
@@ -125,8 +132,8 @@ export function createMicController(speech: { hear(t: string): void; submit(t: s
   return {
     /** Even 브리지가 있으면 SDK 마이크를 붙인다. glasses = 안경 시작 페이지를 만들었는가 */
     attachBridge(bridge: Pick<EvenAppBridge, 'audioControl'>, glasses: boolean) {
-      phone = createSdkMic(bridge, AudioInputSource.Phone, whisper, handlers(), diag)
-      g2 = glasses ? createSdkMic(bridge, AudioInputSource.Glasses, whisper, handlers(), diag) : null
+      phone = createSdkMic(bridge, AudioInputSource.Phone, whisper, handlers(), diag, cloud)
+      g2 = glasses ? createSdkMic(bridge, AudioInputSource.Glasses, whisper, handlers(), diag, cloud) : null
       refresh()
     },
     /** 브리지 없이 시작할 때(일반 브라우저) 버튼 상태를 정한다 */

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>눈치코치 개인정보처리방침 · Privacy Policy</title>
+<style>
+  :root { --text:#232323; --dim:#7B7B7B; --bg:#FFFFFF; --surface:#EEEEEE; }
+  @media (prefers-color-scheme: dark) { :root { --text:#FFFFFF; --dim:#8A8A8A; --bg:#111111; --surface:#1A1A1A; } }
+  body { font-family: system-ui, -apple-system, "Source Han Sans", sans-serif; margin: 0 auto; max-width: 720px; padding: 16px 20px 48px; background: var(--bg); color: var(--text); line-height: 1.6; letter-spacing: -0.01em; }
+  h1 { font-size: 24px; font-weight: 600; margin: 8px 0 4px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 28px 0 8px; }
+  .dim { color: var(--dim); font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { text-align: left; padding: 8px; border-bottom: 1px solid var(--surface); vertical-align: top; }
+  nav a, a { color: var(--text); }
+  nav a { margin-right: 12px; }
+  hr { border: 0; border-top: 1px solid var(--surface); margin: 40px 0; }
+</style>
+</head>
+<body>
+<nav class="dim"><a href="#ko">한국어</a><a href="#en">English</a></nav>
+
+<section id="ko" lang="ko">
+<h1>눈치코치 개인정보처리방침</h1>
+<p class="dim">적용 대상: Even Hub 앱 「눈치코치」(Nunchi Coach, com.woowa0913.nunchihud)와 AI 중계 서버 g2-nunchi-coach.vercel.app · 시행일 2026-12-15 · 문의 <a href="mailto:woowa0913@gmail.com">woowa0913@gmail.com</a></p>
+
+<h2>1. 앱 권한과 쓰는 때</h2>
+<table>
+  <tr><th>권한</th><th>언제</th><th>무엇을</th></tr>
+  <tr><td>G2 안경 마이크 · 폰 마이크</td><td>사용자가 마이크 듣기를 켰을 때만(안경 길게 누르기·메뉴·폰 버튼)</td><td>상대가 하는 말을 듣고 글자로 받아씁니다</td></tr>
+  <tr><td>네트워크</td><td>말소리가 들릴 때와 문장이 끝날 때</td><td>받아쓰기(ElevenLabs)와 말뜻 해석(OpenAI). 허용 주소: g2-nunchi-coach.vercel.app, api.elevenlabs.io</td></tr>
+</table>
+<p>이름·이메일·전화번호·위치·연락처는 받지 않습니다. 계정 가입이 없고, 광고나 분석 추적 도구를 쓰지 않습니다.</p>
+
+<h2>2. 소리와 글자는 어디로 가나</h2>
+<ul>
+  <li><b>소리(받아쓰기)</b>: 말소리가 들리는 구간(앞 0.3초 포함)만 음성 인식 서비스 ElevenLabs(Scribe)로 보내 글자로 바꿉니다. 조용한 구간은 보내지 않습니다. 앱은 소리를 파일로 저장하지 않습니다. 실시간 연결에는 이 서버가 발급한 15분짜리 1회용 토큰을 쓰며, ElevenLabs 키는 이 서버에만 있습니다. ElevenLabs에 연결할 수 없으면 폰 안의 음성 모델(Whisper)로 받아쓰고 소리를 내보내지 않습니다.</li>
+  <li><b>글자(말뜻 해석)</b>: 받아쓴 문장과 앞 대화 최대 6문장(각 200자 이내), 화자 추정값(나/상대, 소리 크기 숫자), 문장 사이 쉼 길이를 이 서버로 보내고, 서버는 OpenAI API에 넘겨 속뜻과 추천 답을 받아 돌려줍니다.</li>
+  <li><b>이 서버는 소리·글자를 저장하거나 로그에 남기지 않습니다.</b> 남는 것은 비용 보호용 요청 횟수 숫자뿐이며 이틀 뒤 지워집니다.</li>
+  <li>받아쓴 문장과 해석 결과는 앱이 켜져 있는 동안 화면에만 보이고, 앱을 끄거나 '새 대화'를 하면 사라집니다. 폰에는 마이크 진단 숫자(소리 크기·횟수·걸린 시간)만 남습니다.</li>
+</ul>
+
+<h2>3. 처리 위탁</h2>
+<table>
+  <tr><th>받는 곳</th><th>내용</th><th>목적·보관</th></tr>
+  <tr><td>ElevenLabs (미국)</td><td>말소리 구간</td><td>받아쓰기. ElevenLabs 정책에 따라 처리됩니다. 보관 안 함(zero retention) 설정은 ElevenLabs 엔터프라이즈 계정에서만 쓸 수 있어 현재 켜져 있지 않으며, 켜지면 이 문단을 고칩니다.</td></tr>
+  <tr><td>OpenAI (미국)</td><td>받아쓴 글자</td><td>말뜻 해석. OpenAI API 정책에 따라 학습에 쓰이지 않습니다.</td></tr>
+  <tr><td>Vercel (서울 리전)</td><td>요청 처리</td><td>중계 서버 운영. 저장하지 않음</td></tr>
+  <tr><td>Upstash</td><td>요청 횟수 숫자</td><td>분당·하루 사용량 제한, 이틀 뒤 삭제</td></tr>
+</table>
+<p>그 밖의 곳에 팔거나 넘기지 않습니다.</p>
+
+<h2>4. 문의</h2>
+<p>궁금한 점은 개발자 이메일 <a href="mailto:woowa0913@gmail.com">woowa0913@gmail.com</a>로 연락해 주세요. 만 14세 미만 아동을 대상으로 하지 않습니다. 방침이 바뀌면 이 페이지와 시행일을 고칩니다.</p>
+</section>
+
+<hr>
+
+<section id="en" lang="en">
+<h1>Nunchi Coach Privacy Policy</h1>
+<p class="dim">Applies to the Even Hub app "Nunchi Coach" (com.woowa0913.nunchihud) and its AI relay server g2-nunchi-coach.vercel.app · Effective 2026-12-15 · Contact <a href="mailto:woowa0913@gmail.com">woowa0913@gmail.com</a></p>
+
+<h2>1. Permissions</h2>
+<p><b>G2 / phone microphone</b>: only while you turn listening on, to hear the other person and transcribe it. <b>Network</b>: transcription (ElevenLabs) and meaning analysis (OpenAI), allowed hosts g2-nunchi-coach.vercel.app and api.elevenlabs.io. No name, email, phone number, location or contacts are collected. No accounts, ads or analytics trackers.</p>
+
+<h2>2. Where audio and text go</h2>
+<ul>
+  <li><b>Audio</b>: only the parts where speech is heard (plus 0.3 s before) are streamed to ElevenLabs Scribe to turn them into text. Silence is not sent and the app does not save audio files. The realtime connection uses a 15-minute single-use token issued by this server; the ElevenLabs key stays on the server. If ElevenLabs is unreachable, the on-phone Whisper model transcribes and no audio leaves the phone.</li>
+  <li><b>Text</b>: the transcribed sentence, up to 6 earlier sentences (200 characters each), a speaker guess (me/other, from loudness numbers) and the pause length go to this server, which asks the OpenAI API for the hidden meaning and suggested replies.</li>
+  <li><b>This server does not store or log audio or text.</b> Only request counters for cost protection are kept, and they expire after two days.</li>
+</ul>
+
+<h2>3. Processors</h2>
+<p>ElevenLabs (USA, speech-to-text; handled under ElevenLabs policy — zero retention is an enterprise-only option and is not on yet; this page will change if it is), OpenAI (USA, text analysis; API data is not used for training), Vercel (Seoul region, hosting, no storage), Upstash (request counters, deleted after two days). Nothing is sold or shared with anyone else.</p>
+
+<h2>4. Contact</h2>
+<p>Email <a href="mailto:woowa0913@gmail.com">woowa0913@gmail.com</a>. The app is not directed at children under 14. Changes will be posted here with a new effective date.</p>
+</section>
+</body>
+</html>

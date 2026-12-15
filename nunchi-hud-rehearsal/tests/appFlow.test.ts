@@ -24,9 +24,11 @@ function setup(opts: { demoOk?: boolean; demo?: boolean } = {}) {
   const demo = { starts: [] as string[], stops: 0, async start(m: string) { this.starts.push(m) }, stop() { this.stops++ } }
   const controller = createController({ render: () => {}, decode: async (t, m) => decodeByRule(t, m) })
   let exits = 0
+  let entered = 0
   const notices: string[] = []
   const deps: FlowDeps = {
     controller,
+    onEnterChat: () => entered++,
     mic,
     demo: demo as FlowDeps['demo'],
     showMenu: v => menus.push(v),
@@ -38,7 +40,7 @@ function setup(opts: { demoOk?: boolean; demo?: boolean } = {}) {
     log: l => log.push(l),
   }
   const flow = createAppFlow(deps)
-  return { flow, mic, demo, controller, menus, notices, log, exits: () => exits }
+  return { flow, mic, demo, controller, menus, notices, log, exits: () => exits, entered: () => entered }
 }
 
 describe('모드 선택 화면', () => {
@@ -73,6 +75,16 @@ describe('모드 선택 화면', () => {
 })
 
 describe('대화 화면', () => {
+  it('대화 화면에 들어갈 때만 onEnterChat을 부르고, 하위 메뉴 이름을 화면에 남긴다', async () => {
+    const { flow, controller, entered } = setup()
+    flow.start()
+    await flow.handle('tap')
+    expect(entered()).toBe(0)
+    await flow.handle('tap')
+    expect(entered()).toBe(1)
+    expect(modeTag(controller.state)).toBe('[회사 · 일잘러]')
+  })
+
   it('육아는 바로 진입하고 두 번 탭하면 같은 줄로 돌아온다', async () => {
     const { flow, controller, mic } = setup()
     await flow.handle('up')

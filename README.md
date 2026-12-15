@@ -1,4 +1,4 @@
-# 눈치코치
+# 눈치코치 (Nunchi Coach)
 
 ## 공통 메뉴에서 모드별 작업 시작하기
 
@@ -25,7 +25,7 @@
 ## Even Hub 상태
 
 - 패키지 `com.woowa0913.nunchihud`, 버전 1.0.0, 채널 **beta**(비공개). 공개 심사는 제출하지 않음
-- 폰에 설치: 초대 메일의 베타 테스터 초대를 수락 → Even 앱에서 눈치 HUD 베타 빌드 설치
+- 폰에 설치: 초대 메일의 베타 테스터 초대를 수락 → Even 앱에서 눈치코치 베타 빌드 설치
 
 ## 폴더 구조
 
@@ -75,7 +75,7 @@ npm run corpus -- --engine rules --judge off
 
 - 새 해석 모드는 `tests/corpus/dialogues.ts`의 `CORPUS`에 대화(문장마다 정답 숨은 뜻, 말 그대로면 `null`)나 평가하지 않는 이유를 적으면 점수표에 들어갑니다.
   장면·말투는 엔진의 `PROMPT_PROFILE`을 그대로 쓰고, 메뉴 항목에 `decode`가 있으면 그 해석기로 따로 평가합니다
-- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치 HUD**를 고르고 실행.
+- G2 Simulator 런처(`~/orca/projects/g2-simulator`, 0.7.0 이상)에서는 앱 목록의 **눈치코치**를 고르고 실행.
   런처가 캐시에 `public/voice`를 복사하고 `npm run model`로 확인한다(apps.json `copyFromWorktree`·`prepare`)
 - 폰은 모델을 받은 뒤 형식(HTML 아님)·크기 59,707,625B·SHA-256을 확인하고 쓴다. 실패하면 진단에 원인이 그대로 나오고,
   실패한 받아쓰기 워커는 버리고 다음 시도에 새로 만든다. SDK 오디오 이벤트 로그(PCM 원음)는 `src/bridgePrivacy.ts`가 막는다

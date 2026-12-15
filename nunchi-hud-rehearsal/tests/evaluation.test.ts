@@ -1,16 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { ENGINES } from '../scripts/evaluation/engines'
 import { createJudge, criteriaOf, judgePrompt, parseJudgment, type Judgment } from '../scripts/evaluation/judge'
-import { collectSamples, corpusOf, evaluationTargets, type Decode, type Sample } from '../scripts/evaluation/samples'
+import { checkAiAnswers, collectSamples, corpusOf, evaluationTargets, type Decode, type Sample } from '../scripts/evaluation/samples'
 import { percentile, qualityIndex, scorecard } from '../scripts/evaluation/score'
 import type { Entry } from '../src/hud/modes'
-import { decodeByRule, type NuanceResult } from '../src/services/nuanceEngine'
+import { decodeByRule, decodeNuance, type NuanceResult } from '../src/services/nuanceEngine'
+import { RELAY_DECODE_URL } from '../src/services/relayDecode'
 import { CORPUS, type Turn } from './corpus/dialogues'
 
 const ruleDecode: Decode = async (text, mode) => decodeByRule(text, mode)
 const result = (over: Partial<NuanceResult> = {}): NuanceResult => ({ ...decodeByRule('가나다', 'WORK'), ...over })
 const turn = (meaning: string | null): Turn => ({ text: '가나다', kind: '시험', meaning })
 const sample = (over: Partial<Sample> = {}): Sample => ({
-  situation: '시험', turn: turn('뜻'), context: [], result: result(), suggestion: { kind: 'choices', items: ['답'] }, elapsedMs: 100, ...over,
+  situation: '시험', turn: turn('뜻'), context: [], result: result(), suggestion: { kind: 'choices', items: ['답'] }, firstAnswerMs: over.elapsedMs ?? 100, elapsedMs: 100, ...over,
 })
 const REPLIES_PASS = { follows: true, grounded: true, tone: true, polite: true }
 const judged = (verdicts: Judgment['verdicts']): Judgment => ({ verdicts, reason: '' })
@@ -54,6 +56,43 @@ describe('표본 모으기', () => {
   })
 })
 
+describe('AI 경로', () => {
+  it('중계 설정만으로 앱과 같은 중계 주소를 불러 AI 답을 받는다', async () => {
+    const urls: string[] = []
+    const fetchImpl: typeof fetch = async url => {
+      urls.push(String(url))
+      return new Response(JSON.stringify({ result: { signal: '신호', intent: '뜻', replies: ['가', '나', '다'] } }))
+    }
+    const answer = await decodeNuance('가나다', 'WORK', { ...ENGINES.relay.options({ NUNCHI_ACCESS_CODE: 'synthetic' }), fetchImpl })
+    expect(answer.source).toBe('llm')
+    expect(new Set(urls)).toEqual(new Set([RELAY_DECODE_URL]))
+    await expect(decodeNuance('가나다', 'WORK', { apiFormat: 'relay', relayCode: 'synthetic' })).rejects.toThrow('apiUrl')
+  })
+
+  it('AI가 답하지 않으면 긴 실행을 시작하지 않는다', async () => {
+    await expect(checkAiAnswers(ruleDecode, 'WORK', '가나다')).rejects.toThrow('AI가 답하지 않아')
+    await checkAiAnswers(async () => result({ source: 'llm' }), 'WORK', '가나다')
+  })
+
+  it('먼저 뜬 빠른 답과 최종 답의 시간을 따로 잰다', async () => {
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    const decode: Decode = async (_text, _mode, _context, extra) => {
+      clock += 700
+      extra?.onEarly?.(result({ source: 'llm' }))
+      clock += 1800
+      return result({ source: 'llm' })
+    }
+    const samples = await collectSamples([{ situation: '시험', turns: [turn(null)] }], 'WORK', decode, { repeats: 1, paceMs: 0 })
+    now.mockRestore()
+    expect(samples[0]).toMatchObject({ firstAnswerMs: 700, elapsedMs: 2500 })
+    const card = scorecard(samples, null, true)
+    expect(card.latency.firstAnswer?.medianMs).toBe(700)
+    expect(card.latency.all?.medianMs).toBe(2500)
+    expect(card.inTimeRate).toBe(1)
+  })
+})
+
 describe('심판', () => {
   const options = { apiFormat: 'openai' as const, apiUrl: 'http://localhost/judge', apiKey: '', model: 'synthetic' }
   const reply = (content: string) => new Response(JSON.stringify({ choices: [{ message: { content } }] }))
@@ -74,6 +113,18 @@ describe('심판', () => {
     expect(parseJudgment('답: {"tone":false,"reason":"이유"}', ['tone'])).toEqual({ verdicts: { tone: false }, reason: '이유' })
     expect(() => parseJudgment('{"tone":"yes"}', ['tone'])).toThrow('tone')
     expect(() => parseJudgment('{}', ['tone'])).toThrow('tone')
+  })
+
+  it('OpenAI 요청은 생각까지 담을 max_completion_tokens를 쓰고, 추론 모델이 거절할 수 있는 값은 보내지 않는다', async () => {
+    let body: Record<string, unknown> = {}
+    const judge = createJudge(options, async (_url, init) => {
+      body = JSON.parse(String(init?.body))
+      return reply(JSON.stringify({ meaning: true, ...REPLIES_PASS }))
+    })
+    await judge(sample(), 'WORK')
+    expect(body).toMatchObject({ model: 'synthetic', max_completion_tokens: 25000 })
+    expect(body).not.toHaveProperty('max_tokens')
+    expect(body).not.toHaveProperty('temperature')
   })
 
   it('잘못된 답은 다시 묻고, 계속 실패하면 점수를 지어내지 않고 멈춘다', async () => {

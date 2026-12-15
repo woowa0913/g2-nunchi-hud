@@ -20,7 +20,8 @@ export interface JudgeOptions {
 }
 
 const ATTEMPTS = 3
-const TIMEOUT_MS = 60000
+/** 추론 모델은 답하기 전에 오래 생각할 수 있다 */
+const TIMEOUT_MS = 180000
 
 const QUESTION: Record<Criterion, (profile: PromptProfile) => string> = {
   meaning: () => '화면의 해석이 정답 숨은 뜻과 같은 뜻인가? 표현은 달라도 되지만, 다른 뜻이거나 뜻을 못 찾았다고 하면 false',
@@ -38,8 +39,8 @@ export function judgeOptions(env: Environment): JudgeOptions {
 }
 
 export function createJudge(options: JudgeOptions, doFetch: typeof fetch): Judge {
-  // Anthropic 최신 모델은 temperature를 받지 않는 것이 있어 보내지 않는다
-  const sampling = options.apiFormat === 'openai' ? { max_tokens: 4000, temperature: 0 } : { max_tokens: 4000 }
+  // temperature는 받지 않는 모델이 있어 보내지 않는다. OpenAI 한도는 보이지 않는 생각 토큰까지 센다
+  const sampling = options.apiFormat === 'openai' ? { max_completion_tokens: 25000 } : { max_tokens: 4000 }
   return async (sample, mode) => {
     const criteria = criteriaOf(sample)
     if (!criteria.length) return { verdicts: {}, reason: '' }

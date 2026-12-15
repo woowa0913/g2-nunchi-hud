@@ -20,7 +20,7 @@ export interface Scorecard {
   index: number | null
   parts: Record<Part, number | null>
   /** 시간 초과로 룰이 대신 답한 호출도 기다린 시간 그대로 넣는다 */
-  latency: Record<'all' | 'firstSentence' | 'fullContext', Latency | null>
+  latency: Record<'firstAnswer' | 'all' | 'firstSentence' | 'fullContext', Latency | null>
   aiAnswerRate: number
   inTimeRate: number
   unclearRate: number
@@ -34,12 +34,13 @@ export function scorecard(samples: Sample[], judgments: Judgment[] | null, usesA
     index: qualityIndex(parts),
     parts,
     latency: {
+      firstAnswer: latency(samples, s => s.firstAnswerMs),
       all: latency(samples),
       firstSentence: latency(samples.filter(s => s.context.length === 0)),
       fullContext: latency(samples.filter(s => s.context.length === MAX_CONTEXT_TURNS)),
     },
     aiAnswerRate: rate(samples, s => s.result.source === 'llm'),
-    inTimeRate: rate(samples, s => answered(s) && s.elapsedMs <= IN_TIME_MS),
+    inTimeRate: rate(samples, s => answered(s) && s.firstAnswerMs <= IN_TIME_MS),
     unclearRate: rate(samples, s => s.result.ruleId === 'unclear'),
   }
 }
@@ -68,9 +69,9 @@ function scoreParts(samples: Sample[], judgments: Judgment[] | null): Record<Par
   }
 }
 
-function latency(samples: Sample[]): Latency | null {
+function latency(samples: Sample[], measure = (s: Sample) => s.elapsedMs): Latency | null {
   if (!samples.length) return null
-  const sorted = samples.map(s => s.elapsedMs).sort((a, b) => a - b)
+  const sorted = samples.map(measure).sort((a, b) => a - b)
   return { count: sorted.length, medianMs: percentile(sorted, 0.5), p95Ms: percentile(sorted, 0.95) }
 }
 

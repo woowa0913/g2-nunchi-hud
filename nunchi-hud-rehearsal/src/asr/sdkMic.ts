@@ -4,6 +4,7 @@
 // 형식은 둘 다 PCM 16kHz s16le mono. 권한은 g2-microphone / phone-microphone.
 import { AudioInputSource, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import { toDbfs, type SpeechMeta } from '../hud/speaker'
+import type { CloudStt } from './cloudStt'
 import type { DiagStore } from './diag'
 import type { LocalWhisper } from './localWhisper'
 import { cleanTranscript, createSegmenter, frameRms, normalizeGain, pcmBytesToInt16 } from './segmenter'
@@ -20,6 +21,8 @@ export interface MicHandlers {
 }
 
 const OPEN_TIMEOUT_MS = 6000
+/** 클라우드 받아쓰기일 때 문장 끝으로 보는 쉼. Whisper(800ms)보다 짧게 */
+export const CLOUD_END_SILENCE_MS = 500
 const LABEL: Record<AudioInputSource, string> = {
   [AudioInputSource.Glasses]: 'G2 안경 마이크',
   [AudioInputSource.Phone]: '폰 마이크',
@@ -47,12 +50,30 @@ export function createSdkMic(
   whisper: LocalWhisper,
   handlers: MicHandlers,
   diag: DiagStore,
+  /** ElevenLabs 받아쓰기(릴레이 접근 코드가 있을 때). 없거나 실패하면 폰 안 Whisper */
+  cloud?: CloudStt,
 ) {
   const label = LABEL[source]
   let listening = false
+  let whisperStarted = false
   let gotAudio = false
   let lastAudioAt = 0
   let silentTimer: ReturnType<typeof setTimeout> | undefined
+
+  function useWhisper(pcm: Int16Array, t0: number, sec: string, meta: SpeechMeta, path: string) {
+    if (!whisperStarted) loadModel()
+    void whisper.transcribe(normalizeGain(pcm)).then(raw => deliver(raw, t0, sec, meta, path))
+  }
+
+  function deliver(raw: string, t0: number, sec: string, meta: SpeechMeta, path: string) {
+    const ms = Math.round(performance.now() - t0)
+    // 실기기 속도 확인용(원문은 남기지 않음)
+    console.info(`[mic] 받아쓰기(${path}) ${ms}ms · 말 ${sec}초 · ${meta.dbfs}dBFS · 쉼 ${meta.gapMs ?? '-'}ms · ${raw ? '글자 있음' : '빈 결과'}`)
+    const text = cleanTranscript(raw)
+    diag.asr(ms, Boolean(text))
+    if (text) handlers.onFinal(text, meta)
+    else if (whisper.busy === 0) handlers.onInterim('')
+  }
 
   const segmenter = createSegmenter(
     (pcm, stats) => {
@@ -61,17 +82,19 @@ export function createSdkMic(
       handlers.onInterim('(받아쓰는 중…)')
       const t0 = performance.now()
       const sec = (pcm.length / 16000).toFixed(1)
-      void whisper.transcribe(normalizeGain(pcm)).then(raw => {
-        const ms = Math.round(performance.now() - t0)
-        // 실기기 속도 확인용(원문은 남기지 않음)
-        console.info(`[mic] 받아쓰기 ${ms}ms · 말 ${sec}초 · ${meta.dbfs}dBFS · 쉼 ${meta.gapMs ?? '-'}ms · ${raw ? '글자 있음' : '빈 결과'}`)
-        const text = cleanTranscript(raw)
-        diag.asr(ms, Boolean(text))
-        if (text) handlers.onFinal(text, meta)
-        else if (whisper.busy === 0) handlers.onInterim('')
+      if (!cloud) return useWhisper(pcm, t0, sec, meta, 'whisper')
+      void cloud.finish(normalizeGain(pcm)).then(text => {
+        if (text === null) useWhisper(pcm, t0, sec, meta, 'whisper 폴백')
+        else deliver(text, t0, sec, meta, cloud.lastPath ?? 'cloud')
       })
     },
-    () => handlers.onInterim('(듣는 중…)'),
+    () => {
+      handlers.onInterim('(듣는 중…)')
+      cloud?.begin()
+    },
+    // 클라우드는 말하는 동안 이미 듣고 있어 쉼을 짧게 잡아도 된다(말 끝 → 확정이 그만큼 빨라진다)
+    cloud ? { endSilenceMs: CLOUD_END_SILENCE_MS } : {},
+    cloud ? { onFrame: f => cloud.push(f), onDiscard: () => cloud.discard() } : {},
   )
 
   async function close() {
@@ -84,11 +107,12 @@ export function createSdkMic(
   }
 
   function loadModel() {
+    whisperStarted = true
     diag.modelLoading()
     whisper.warmUp().then(
       () => {
         diag.modelReady()
-        if (listening) handlers.onState(true, `${label}로 듣는 중… 말이 끝나면 받아씁니다`)
+        if (listening && !cloud) handlers.onState(true, `${label}로 듣는 중… 말이 끝나면 받아씁니다`)
       },
       async (err: unknown) => {
         const last = err instanceof Error ? err.message : '음성 모델을 불러오지 못했어요'
@@ -98,7 +122,8 @@ export function createSdkMic(
         diag.modelFailed(why)
         const d = diag.value
         console.warn(`[mic] 모델 실패로 마이크 닫음 · 마이크=${d.open} 소리 ${d.chunks}번 ${d.bytes}B 최대 RMS ${d.peakRms}`)
-        if (listening) {
+        whisperStarted = false // 다음 폴백 때 다시 시도
+        if (listening && !cloud) {
           await stop('model')
           handlers.onFatal(why)
         }
@@ -111,6 +136,7 @@ export function createSdkMic(
     listening = false
     segmenter.flush()
     await close()
+    cloud?.close()
     diag.stopped(by)
     handlers.onState(false, '')
   }
@@ -139,8 +165,15 @@ export function createSdkMic(
       listening = true
       gotAudio = false
       segmenter.reset()
-      handlers.onState(true, `${label}로 듣는 중… 음성 모델 준비 중(처음 한 번, 60MB)`)
-      loadModel()
+      if (cloud) {
+        // 클라우드 받아쓰기: Whisper(60MB)는 클라우드가 실패할 때만 읽는다
+        cloud.onPartial = text => handlers.onInterim(text)
+        cloud.warm()
+        handlers.onState(true, `${label}로 듣는 중… 말이 끝나면 받아씁니다`)
+      } else {
+        handlers.onState(true, `${label}로 듣는 중… 음성 모델 준비 중(처음 한 번, 60MB)`)
+        loadModel()
+      }
       // 열렸다고 했는데 소리가 전혀 안 오면 알려 준다.
       silentTimer = setTimeout(() => {
         if (listening && !gotAudio) {
@@ -177,6 +210,7 @@ export function createSdkMic(
     },
     dispose() {
       listening = false
+      cloud?.close()
       void close()
     },
   }

@@ -13,7 +13,10 @@ import { createController, type HudState, type HudView } from './hud/controller'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
 
-import { LLM_LABEL, LLM_ON, LLM_OPTIONS } from './services/llmConfig'
+import { CLOUD_STT_ON, LLM_LABEL, LLM_ON, LLM_OPTIONS, RELAY_CODE } from './services/llmConfig'
+import { createRelayStt } from './services/relayStt'
+import { RELAY_BASE, warmRelay } from './services/relayDecode'
+import { createCloudStt } from './asr/cloudStt'
 
 let glasses: Awaited<ReturnType<typeof createGlassesPage>> = null
 const diag = createDiagStore()
@@ -34,7 +37,8 @@ const controller = createController({
   speakerPolicy: () => (flow?.mode.demo ? 'replyOnly' : 'full'),
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
   decode: (transcript, mode, context, extra) =>
-    flow?.mode.decode?.(transcript, mode, context, extra) ?? decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies }),
+    flow?.mode.decode?.(transcript, mode, context, extra) ??
+    decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly }),
   onSpeaker: decision => {
     diag.speaker(decision.speaker)
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
@@ -55,6 +59,12 @@ const controller = createController({
           utterance: state.utterance,
           source: state.result?.source ?? null,
           ruleId: state.result?.ruleId ?? null,
+          stage: state.result?.stage ?? null,
+          aiFailed: state.result?.aiFailed ?? false,
+          analyzing: state.analyzing ?? false,
+          heardText: state.heardText ?? '',
+          replies: state.result?.replies ?? [],
+          reasons: state.result?.suggestion?.kind === 'choices' ? (state.result.suggestion.reasons ?? []) : [],
           heardWho: state.heardWho ?? null,
           selected: state.selected ?? -1,
           ...view,
@@ -72,6 +82,7 @@ const mic = createMicController(
     chat.setStatus(status)
   } },
   diag,
+  CLOUD_STT_ON ? createCloudStt({ relay: createRelayStt({ relayBase: RELAY_BASE, relayCode: RELAY_CODE }) }) : undefined,
 )
 
 startDiagPainter(diag, () => {}, setDiag)
@@ -101,8 +112,11 @@ async function waitMicReady() {
   }
 }
 
+// 중계 함수 깨우기: 앱을 열 때와 대화 화면에 들어갈 때(콜드 스타트를 첫 문장 전에 치른다)
+warmRelay(RELAY_BASE, RELAY_CODE)
 flow = createAppFlow({
   controller,
+  onEnterChat: () => warmRelay(RELAY_BASE, RELAY_CODE),
   mic,
   demo,
   scroll: chat.scroll,

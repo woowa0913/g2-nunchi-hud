@@ -5,7 +5,7 @@ import { MODEL_BYTES, MODEL_SHA256, checkModelBytes, checkModelResponse, fetchVe
 import { sha256Js } from '../src/asr/sha256'
 
 const MODEL = new URL('../public/voice/ggml-base-q5_1.bin', import.meta.url)
-const html = new TextEncoder().encode('<!doctype html><html><head><title>눈치 HUD</title></head></html>')
+const html = new TextEncoder().encode('<!doctype html><html><head><title>눈치코치</title></head></html>')
 
 describe('음성 모델 검증', () => {
   it('순수 JS SHA-256이 node crypto와 같다(블록 경계 길이 포함)', () => {

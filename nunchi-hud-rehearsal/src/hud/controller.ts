@@ -128,6 +128,8 @@ export interface HudState {
   /** 데모 모드(맥 스피커 대화) */
   variant?: string
   demo?: boolean
+  /** 문장을 받아 AI가 해석하는 중(첫 답이 오기 전) */
+  analyzing?: boolean
 }
 
 /** 화면에 붙는 모드 표시. 예: [회사], [연애 데모] */
@@ -141,6 +143,8 @@ export interface DecodeExtra {
   gapMs: number | null
   /** 직전에 안경에 보여 준 추천 답(착용자가 읽을 수 있는 문장). LLM 화자 판단에 쓴다 */
   shownReplies?: string[]
+  /** 빠른 1단계 답이 먼저 오면 부른다(중계 2단계) */
+  onEarly?: (r: NuanceResult) => void
 }
 
 export interface ControllerDeps {
@@ -161,6 +165,8 @@ export interface ControllerDeps {
 }
 
 export const UNSURE_NOTE = '누가 말했는지 애매해요'
+export const ANALYZING_NOTE = 'AI 분석 중…'
+export const AI_FAILED_NOTE = 'AI 응답 없음'
 
 export function buildView(state: HudState): HudView {
   const { mode, result, notice } = state
@@ -178,8 +184,8 @@ export function buildView(state: HudState): HudView {
   }
   if (!result) {
     return {
-      top: state.speakerNote ? joinSignalLine(state.speakerNote, modeTag(state)) : `눈치코치 · ${modeTag(state)}`,
-      mid: '상대 말을 기다리는 중',
+      top: state.analyzing ? joinSignalLine(ANALYZING_NOTE, modeTag(state)) : state.speakerNote ? joinSignalLine(state.speakerNote, modeTag(state)) : `눈치코치 · ${modeTag(state)}`,
+      mid: state.analyzing ? '속뜻을 읽는 중' : '상대 말을 기다리는 중',
       bottom: `${state.demo ? GLASSES_HELP.demo : GLASSES_HELP.next}\n${GLASSES_HELP.mic}\n${GLASSES_HELP.back}`,
       best: -1,
       heard,
@@ -187,10 +193,13 @@ export function buildView(state: HudState): HudView {
   }
   return {
     // 숨은 뜻을 못 찾았을 때는 감정 비율이 의미 없다("신호 불명확 · 확신 100%"처럼 모순돼 보임). 모드만 보인다.
-    top: joinSignalLine(
-      state.speakerNote ?? result.signal,
-      result.ruleId === 'unclear' || state.speakerNote ? modeTag(state) : `${modeTag(state)} ${result.emotion} ${result.percent}%`,
-    ),
+    // 새 문장을 해석하는 동안은 직전 추천을 남겨 두고 신호 줄만 '분석 중'으로 바꾼다(내 말이면 추천이 그대로 맞으므로)
+    top: state.analyzing
+      ? joinSignalLine(ANALYZING_NOTE, modeTag(state))
+      : joinSignalLine(
+          state.speakerNote ?? (result.aiFailed ? `${AI_FAILED_NOTE} · ${result.signal}` : result.signal),
+          result.ruleId === 'unclear' || state.speakerNote || result.aiFailed ? modeTag(state) : `${modeTag(state)} ${result.emotion} ${result.percent}%`,
+        ),
     mid: result.intent,
     // 착용자가 고른 줄은 앞에 '>'를 붙이고 가장 밝게 한다
     bottom: result.replies.map((g, i) => (i === selected ? '>' : '') + replyLine(i + 1, g, result.likability[i] ?? 0)).join('\n'),
@@ -206,6 +215,7 @@ export function createController(deps: ControllerDeps) {
   const state: HudState = { mode: 'WORK', utterance: '', live: '', history: [], context: [], result: null, notice: null, demoIndex: -1, selected: -1, heardWho: null, heardText: '', speakerNote: null }
   /** 새 해석·새 대화·데모 때 화자 표시를 지운다 */
   function clearSpeaker() {
+    state.analyzing = false
     state.selected = -1
     state.heardWho = null
     state.heardText = ''
@@ -346,15 +356,32 @@ export function createController(deps: ControllerDeps) {
       state.history = [...state.history, turn].slice(-(HISTORY_LIMIT + 1))
       if (replyMatch) return settle(decideSpeaker({ replyMatch, level }), trimmed, turn, null, ++seq)
       const mine = ++seq
-      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies })
+      state.analyzing = true
+      paint()
+      let settled = false
+      const decide = (result: NuanceResult) => {
+        const llm = result.source === 'llm' && !replyOnly ? (result.speaker ?? null) : null
+        return decideSpeaker({ replyMatch: null, level, llm, firstTurn: context.length === 0 })
+      }
+      // 빠른 답이 먼저 오면 그것으로 화자를 정하고 바로 띄운다. 다듬은 답은 상대 말일 때만 추천을 바꾼다
+      const onEarly = (early: NuanceResult) => {
+        if (mine !== seq || settled) return
+        settled = true
+        settle(decide(early), trimmed, turn, early, mine)
+      }
+      const result = await deps.decode(trimmed, state.mode, context, { hint: level, gapMs: meta?.gapMs ?? null, shownReplies, onEarly })
       if (mine !== seq) return
-      const llm = result.source === 'llm' && !replyOnly ? (result.speaker ?? null) : null
-      settle(decideSpeaker({ replyMatch: null, level, llm, firstTurn: context.length === 0 }), trimmed, turn, result, mine)
+      if (!settled) return settle(decide(result), trimmed, turn, result, mine)
+      if (state.heardWho === 'other' && state.utterance === trimmed && !result.aiFailed) {
+        state.result = result
+        paint()
+      }
     },
   }
 
   function settle(decision: SpeakerDecision, text: string, turn: ContextTurn, result: NuanceResult | null, mine: number) {
     if (mine !== seq) return
+    state.analyzing = false
     turn.who = decision.speaker
     deps.onSpeaker?.(decision, text)
     state.heardWho = decision.speaker

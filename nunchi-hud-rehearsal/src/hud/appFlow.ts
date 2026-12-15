@@ -11,6 +11,8 @@ export type FlowInput = 'tap' | 'up' | 'down' | 'double' | 'mic' | 'resume'
 
 export interface FlowDeps {
   controller: Pick<Controller, 'enter' | 'tap'>
+  /** 대화 화면에 들어갈 때마다, 화면을 그리기 전에 부른다 */
+  onEnterChat?: () => void
   mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
   demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
   /** 모드 선택 화면을 안경·폰에 그린다 */
@@ -77,6 +79,7 @@ export function createAppFlow(deps: FlowDeps) {
     screen = 'chat'
     const mine = ++generation
     log(`NUNCHI_SCREEN chat ${current.key}`)
+    deps.onEnterChat?.()
     deps.controller.enter(entry.mode, demo, entry.variant)
     await micOn()
     if (mine === generation && current.demo) await startDemo(mine)
