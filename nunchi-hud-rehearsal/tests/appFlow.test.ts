@@ -1,7 +1,7 @@
 // 화면 흐름(모드 선택 ↔ 대화), 마이크 자동 켜짐, 데모 대화 진행
 import { describe, expect, it } from 'vitest'
 import { createAppFlow, type FlowDeps } from '../src/hud/appFlow'
-import { createController, type HudView } from '../src/hud/controller'
+import { createController, modeTag, type HudView } from '../src/hud/controller'
 import { createDemo, DEMO_SCRIPTS } from '../src/hud/demo'
 import { APP_MODES, menuView, moveMenu } from '../src/hud/modes'
 import { decodeByRule } from '../src/services/nuanceEngine'
@@ -63,7 +63,10 @@ describe('모드 선택 화면', () => {
     await flow.handle('down')
     expect(flow.menuIndex).toBe(1)
     await flow.handle('tap')
+    expect(flow.menu().heard).toContain('연애')
+    await flow.handle('tap')
     expect(flow.screen).toBe('chat')
+    expect(flow.mode.key).toBe('love/dating')
     expect(controller.state.mode).toBe('LOVE')
     expect(mic.listening).toBe(true)
   })
@@ -137,7 +140,8 @@ describe('대화 화면', () => {
     b.flow.start()
     await b.flow.handle('down')
     await b.flow.handle('tap')
-    expect(b.flow.mode.key).toBe('love-demo')
+    await b.flow.handle('tap')
+    expect(b.flow.mode.key).toBe('love/dating-demo')
     expect(b.demo.starts).toEqual([])
     expect(b.notices[0]).toContain('맥 G2 Simulator 연결 필요')
   })
@@ -150,6 +154,24 @@ describe('대화 화면', () => {
     expect(flow.mode.key).toBe('parenting')
     expect(flow.mode.demo).toBe(false)
     expect(demo.starts).toEqual([])
+  })
+
+  it('연애 아래 소개팅은 자기 모드로 들어가고, 탭 예시를 소개팅 룰로 해석한다', async () => {
+    const { flow, controller, mic } = setup({ demo: true })
+    flow.start()
+    await flow.handle('down')
+    await flow.handle('tap')
+    await flow.handle('down')
+    expect(flow.menu().bottom.split('\n')[flow.menu().best]).toContain('소개팅')
+    await flow.handle('tap')
+    expect(flow.mode.key).toBe('love/blind-date')
+    expect(controller.state.mode).toBe('BLIND_DATE')
+    expect(modeTag(controller.state)).toBe('[소개팅]')
+    expect(mic.listening).toBe(true)
+    // 상위 연애에는 데모 대본이 있어도 소개팅에는 없어 일반 대화다
+    expect(flow.mode.demo).toBe(false)
+    await flow.handle('tap')
+    expect(controller.state.result?.ruleId).toBe('blind-date-polite-praise')
   })
 })
 

@@ -72,12 +72,14 @@ export function createAppFlow(deps: FlowDeps) {
       return
     }
     const choice = parent?.children?.[index]
-    const demo = DEMO_SCRIPTS[group.mode].length > 0 && !!deps.demoEnabled?.()
-    current = { ...group, ...choice, key: group.key + (choice ? '/' + choice.key : '') + (demo ? '-demo' : ''), demo }
+    const mode = choice?.mode ?? group.mode
+    const demo = DEMO_SCRIPTS[mode].length > 0 && !!deps.demoEnabled?.()
+    current = { ...group, ...choice, mode, key: group.key + (choice ? '/' + choice.key : '') + (demo ? '-demo' : ''), demo }
     screen = 'chat'
     const mine = ++generation
     log(`NUNCHI_SCREEN chat ${current.key}`)
-    deps.controller.enter(current.mode, current.demo, choice?.label)
+    // 자기 모드가 있는 항목은 모드 이름이 곧 항목 이름이라 따로 붙이지 않는다
+    deps.controller.enter(mode, demo, choice?.mode ? undefined : choice?.label)
     await micOn()
     if (mine === generation && current.demo) await startDemo(mine)
   }

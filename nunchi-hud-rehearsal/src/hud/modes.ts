@@ -7,6 +7,8 @@ import { parenting } from '../modes/parenting'
 export interface Choice {
   key: string
   label: string
+  /** 이 항목이 쓰는 해석 모드. 생략하면 상위 그룹의 모드로 들어간다 */
+  mode?: Mode
   decode?: ControllerDeps['decode']
 }
 
