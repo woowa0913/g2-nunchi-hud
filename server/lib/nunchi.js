@@ -2,6 +2,7 @@
 // 앱이 프롬프트를 통째로 보내면 아무 질문이나 시킬 수 있는 공짜 중계가 되므로, 앱은 구조화된 값만 보내고
 // 프롬프트는 여기서 만든다. 받아쓴 문장(발화 내용)은 로그에 남기지 않는다(상태 코드·길이만).
 const { config } = require('./config')
+const { readWorkCtx, workFullLines, workFastLines } = require('./workCoach')
 
 class NunchiError extends Error {
   constructor(status, message) { super(message); this.status = status }
@@ -9,6 +10,8 @@ class NunchiError extends Error {
 
 const MAX_TEXT = 200
 const MAX_TURNS = 6
+// 회사 모드는 7턴 창(가장 오래된 1턴을 버리고 굴러간다). 창에서 밀려난 핵심은 ctx.notes로 따로 온다
+const maxTurns = mode => (mode === 'WORK' ? 7 : MAX_TURNS)
 const SPEAKERS = ['me', 'other', 'unsure']
 const MAX_LINE = 20
 
@@ -29,7 +32,7 @@ function readInput(b) {
   const transcript = oneLine(b.transcript)
   if (!mode || !transcript) throw new NunchiError(400, 'mode와 transcript가 필요해요')
   const history = (Array.isArray(b.history) ? b.history : [])
-    .slice(-MAX_TURNS)
+    .slice(-maxTurns(mode))
     .map(h => ({ who: SPEAKERS.includes(h?.who) ? h.who : 'unsure', text: oneLine(h?.text) }))
     .filter(h => h.text)
   const hint = SPEAKERS.includes(b.hint) ? b.hint : null
@@ -40,7 +43,9 @@ function readInput(b) {
   const stage = b.stage === 'fast' ? 'fast' : 'full'
   // 모델 실측용: 미리보기 배포에서만, 허용 목록 안에서만 바꿀 수 있다(운영에서는 무시)
   const model = config.nunchi.allowModelOverride && config.nunchi.modelChoices.includes(b.model) ? b.model : null
-  return { mode, transcript, history, hint, gapMs, shown, stage, model }
+  // 회사 모드: 상대·자리·답변 유형·상태 메모(다른 모드·예전 앱은 null)
+  const work = readWorkCtx(mode, b.ctx)
+  return { mode, transcript, history, hint, gapMs, shown, stage, model, work }
 }
 
 const WHO = { me: '나(착용자)', other: '상대', unsure: '누군지 모름' }
@@ -87,7 +92,7 @@ const SCENES = {
   },
 }
 
-function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
+function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [], work = null }) {
   const { scene, examples, tone, gain } = SCENES[mode]
   // 음량 힌트를 약하게 쓰면 모델이 큰 소리 착용자 말을 상대로 뒤집었다(G2 Simulator, 2026-12-15). 강한 근거로 준다.
   const levelHint = hint ? `마이크 음량으로 본 잠정 화자: ${WHO[hint]}. 착용자 입이 마이크에 가까워 착용자 말이 훨씬 크게 들리므로 강한 근거다. 대화 흐름이 분명히 반대일 때만 뒤집고, 헷갈리면 "unsure".` : '마이크 음량 정보는 없다.'
@@ -104,6 +109,7 @@ function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
     '6) emotions: 상대의 감정 분포. 정수, 합 100.',
     `signal, intent, reply text는 한국어, 공백 포함 ${MAX_LINE}자를 넘지 않는 8~16자 한 문장.`,
     'speaker가 "me"나 "unsure"여도 나머지 필드는 직전 상대 말 기준으로 채웁니다.',
+    ...workFullLines(work),
     '출력 형식: {"speaker_why":"...","speaker":"other","want":"...","signal":"...","intent":"...","replies":[{"text":"...","likability":10,"why":"..."},{"text":"...","likability":5,"why":"..."},{"text":"...","likability":15,"why":"..."}],"emotions":{"긍정":0,"부정":0,"호감":0,"비호감":0,"궁금":0,"확신":0,"적개심":0,"질의":0}}',
     history.length
       ? `앞 대화(오래된 것부터, 화자는 앱이 잠정으로 붙인 것): ${JSON.stringify(history.map(h => `${WHO[h.who]}: ${h.text}`))}`
@@ -116,7 +122,7 @@ function buildPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
 }
 
 /** 1단계 빠른 프롬프트: 생각 과정(speaker_why·want) 없이 바로 답한다. 출력 토큰이 적어 빠르다 */
-function buildFastPrompt({ mode, transcript, history, hint, gapMs, shown = [] }) {
+function buildFastPrompt({ mode, transcript, history, hint, gapMs, shown = [], work = null }) {
   const { scene, fastTone: tone } = SCENES[mode]
   return [
     `${scene}에서 마지막 말의 속뜻과 착용자가 바로 말할 답 3개를 JSON 하나로만 답하세요.`,
@@ -124,6 +130,7 @@ function buildFastPrompt({ mode, transcript, history, hint, gapMs, shown = [] })
     `signal(신호 종류), intent(속뜻), replies[].text(${tone}, 상대 말을 그대로 되풀이하지 않음, 대화에 없는 사실을 지어내지 않음)는 한국어 8~16자. 말 그대로가 진심이면 그대로 적는다.`,
     // 첫 화면을 빨리 띄우려고 이유(why)·감정 분포는 다듬은 답(full)에만 맡긴다(출력 토큰을 줄인다)
     'replies 3개는 서로 다르게, likability는 -30~30 정수(서로 다름).',
+    ...workFastLines(work),
     '형식: {"speaker":"other","signal":"...","intent":"...","replies":[{"text":"...","likability":10},{"text":"...","likability":5},{"text":"...","likability":-5}]}',
     history.length ? `앞 대화: ${JSON.stringify(history.map(h => `${WHO[h.who]}: ${h.text}`))}` : '앞 대화 없음.',
     shown.length ? `직전 추천 답(다시 쓰지 말 것): ${JSON.stringify(shown)}` : '',
@@ -158,7 +165,7 @@ async function callModel(input, temperature) {
         // gpt-5 계열은 max_tokens·temperature 대신 max_completion_tokens와 생각 깊이(reasoning_effort)를 받는다
         ...(/^gpt-5/.test(model)
           ? { max_completion_tokens: fast ? 600 : 1200, reasoning_effort: config.nunchi.reasoningEffort }
-          : { max_tokens: fast ? 260 : 400, temperature }),
+          : { max_tokens: fast ? 260 : input.work ? 520 : 400, temperature }),
         response_format: { type: 'json_object' },
       }),
       signal: AbortSignal.timeout(fast ? config.nunchi.fastTimeoutMs : config.nunchi.timeoutMs),
