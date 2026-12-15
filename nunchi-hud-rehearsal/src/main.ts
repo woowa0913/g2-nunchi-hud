@@ -37,7 +37,7 @@ const chat = createConversationPresenter((frame, state) => {
 // 평가용 대화 기록은 개발 서버에만 있다. 빌드에서는 이 분기가 통째로 빠져 기록 코드가 들어가지 않는다
 const capture = import.meta.env.DEV
   ? (await import('./capture/liveCapture')).createLiveCapture({
-      conversation: () => flow?.screen === 'chat' ? { mode: flow.mode.mode, label: flow.mode.label, demo: flow.mode.demo, engine: LLM_ON ? LLM_LABEL : '룰' } : null,
+      conversation: () => flow?.screen === 'chat' || flow?.screen === 'ask' ? { mode: flow.mode.mode, label: flow.mode.label, demo: flow.mode.demo, engine: LLM_ON ? LLM_LABEL : '룰' } : null,
     })
   : null
 
@@ -165,7 +165,7 @@ flow = createAppFlow({
   demo,
   scroll: chat.scroll,
   showMenu: view => {
-    capture?.leaveChat()
+    if (appFlow.screen !== 'ask') capture?.leaveChat()
     chat.reset()
     renderPreview(view, controller.state)
     glasses?.render(view)

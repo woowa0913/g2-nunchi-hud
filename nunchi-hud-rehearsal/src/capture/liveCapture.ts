@@ -8,7 +8,7 @@ const RETRY_MS = 3000
 const FINISHED_NOTE = '기록을 마쳤어요 · 맥에서 localhost의 /replay/ 를 열어 보세요'
 
 export interface LiveCaptureDeps {
-  /** 지금 대화 화면이면 그 대화의 정보, 모드 선택 화면이면 null */
+  /** 대화 중이면(시작 질문 포함) 그 대화의 정보, 아니면 null */
   conversation: () => Omit<CaptureHeader, 'id' | 'startedAt'> | null
   fetchImpl?: typeof fetch
 }
