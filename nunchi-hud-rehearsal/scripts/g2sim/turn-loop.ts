@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DIALOGS, backToMenu, poll, speak, startLocal, type Row } from './coach-loop'
-import { ROOT, api, entries, input, lastId, pickMic, pngSize, shot, sleep, waitLog } from './lib'
+import { ROOT, api, entries, input, lastId, makePcm, pickMic, pngSize, shot, sleep, waitLog } from './lib'
 import { ttsPcm } from './tts-cache'
 
 const args = process.argv.slice(2)
@@ -71,6 +71,17 @@ function otherPcm(name: string, src: string): string {
   return pcm
 }
 
+/** 상대 음성: ElevenLabs(캐시 우선). 시험용 TTS 한도(하루)를 넘으면 맥 Yuna로 대신하고 행에 표시한다 */
+async function otherVoice(key: string, t: number, text: string): Promise<{ pcm: string; by: string }> {
+  try {
+    const r = await ttsPcm(text)
+    return { pcm: otherPcm(`${key}-${t}-other`, r.path), by: r.cached ? 'elevenlabs(캐시)' : 'elevenlabs' }
+  } catch (e) {
+    console.warn(`ElevenLabs 음성 실패(${e instanceof Error ? e.message : e}) → 맥 Yuna`)
+    return { pcm: makePcm(OUT, `${key}-${t}-other-mac`, text), by: 'mac-yuna' }
+  }
+}
+
 /** 상대 시점으로 내 말을 넣어 받은 추천 1번을 상대의 다음 말로 쓴다 */
 async function nextOther(mode: string, history: { who: string; text: string }[], myLine: string, avoid: string[]): Promise<string | null> {
   const res = await fetch(`${RELAY}/api/nunchi`, {
@@ -88,7 +99,7 @@ async function nextOther(mode: string, history: { who: string; text: string }[],
 const sameSet = (a: string[], b: string[]) => a.length > 0 && a.filter(x => b.includes(x)).length >= 2
 
 async function main() {
-  const rows: (Row & { turn: number; dupPrev: boolean })[] = []
+  const rows: (Row & { turn: number; dupPrev: boolean; voice?: string })[] = []
   await startLocal()
   for (const key of KEYS) {
     const m = MODES[key]
@@ -98,8 +109,9 @@ async function main() {
     let prevReplies: string[] = []
     const hist: { who: string; text: string }[] = [] // 상대 시점: me = 상대, other = 착용자
     for (let t = 0; t < TURNS && other; t++) {
-      const o = await speak(key, 'other', other, t, otherPcm(`${key}-${t}-other`, (await ttsPcm(other)).path))
-      rows.push({ ...o, turn: t, dupPrev: sameSet(o.replies, prevReplies) })
+      const voice = await otherVoice(key, t, other)
+      const o = await speak(key, 'other', other, t, voice.pcm)
+      rows.push({ ...o, turn: t, dupPrev: sameSet(o.replies, prevReplies), voice: voice.by })
       prevReplies = o.replies
       if (t === 1) await shot(OUT, `${key}-${t}`)
       const mine = o.replies[0]
