@@ -5,17 +5,18 @@ import {suggestionOf} from '../src/hud/conversation'
 import {waitForEvenAppBridge} from '@evenrealities/even_hub_sdk'
 const $=q=>document.querySelector(q), lens=$('canvas'),audio=$('audio')
 const remote=location.search.includes('lens')
-const names=['상사 · 회의','상사 · 보고','오래된 연인','연애']
+const names=['상사 · 회의','상사 · 보고','연애 · 약속','연애 · 위로','육아 · 양치','육아 · 신발']
 function view(s,time){
  const rows=s.turns.filter(t=>t.start<=time)
  const turns=rows.slice(-2).map(t=>({who:t.who,text:t.words.filter(w=>w[0]<=time).map(w=>w[1]).join(' ')}))
- const cue=s.turns.filter(t=>t.result&&time>=t.end+.18).at(-1)
- const suggestion=cue?suggestionOf(parseLlmJson(JSON.stringify(cue.result),s.mode,0)):undefined
+ const cue=s.turns.filter(t=>(t.result||t.cue)&&time>=t.end+.18).at(-1)
+ const suggestion=cue?.cue??(cue?suggestionOf(parseLlmJson(JSON.stringify(cue.result),s.mode,0)):undefined)
  return {top:'',mid:'',bottom:'',best:-1,heard:'',conversation:{mode:s.mode,title:names[s.i-1],turns,align:'split',suggestion,page:0,status:'다시보기'}}
 }
 const {scenes,live}=await (await fetch('/info')).json()
-const picker=$('select')
-if(!live){picker.value='replay';picker.options[0].disabled=true}
+const replay=new URLSearchParams(location.search).has('replay')
+if(replay)$('#mode').textContent='다시보기'
+else if(!live)$('#mode').textContent='실시간 접근 코드 필요'
 let page,screen,last,job
 function paint(obj){
   const body=JSON.stringify(obj)
@@ -35,14 +36,14 @@ function reset(label){
   job?.abort()
   audio.pause()
   job=undefined
-  $('small').textContent=label||(live?'합성 대화　/　상대는 왼쪽 · 나는 오른쪽':'다시보기 전용 · 실시간은 접근 코드 필요')
+  $('small').textContent=label||(live||replay?'합성 대화　/　상대는 왼쪽 · 나는 오른쪽':'NUNCHI_ACCESS_CODE 설정 필요')
   show(scenes[0],label||'장면 선택',[],{kind:'message',text:'아래에서 대화를 선택하세요'})
 }
 async function run(s){
   reset()
   job=new AbortController()
   const {signal}=job
-  const replay=picker.value==='replay'
+  if(!live&&!replay)return reset('접근 코드 필요')
   const fail=message=>{if(!signal.aborted)reset(message)}
   document.querySelectorAll('section button').forEach((b,i)=>b.classList.toggle('active',i===s.i-1))
   show(s,'연결 중')
@@ -87,10 +88,11 @@ async function run(s){
         const body={mode:s.mode,ctx:s.ctx,stage:'fast',hint:'other',transcript:row.text,history:history.slice(-7,-1)}
         const response=await fetch('/advice',{method:'POST',body:JSON.stringify(body),signal:pending})
         if(!response.ok)throw Error()
-        const result=parseLlmJson(await response.text(),s.mode,0)
+        const payload=await response.json()
+        const result=s.mode==='PARENT'?payload:parseLlmJson(JSON.stringify(payload),s.mode,0)
         if(pending.aborted)return
         if(!result)throw Error()
-        suggestion=suggestionOf(result)
+        if(!result.skip)suggestion=s.mode==='PARENT'?result:suggestionOf(result)
         status='실시간'
       }catch{if(pending.aborted)return;status='조언 연결 실패'}
       render()
@@ -100,7 +102,7 @@ async function run(s){
       while(cursor+8000<=end){ws.send(bytes.slice(cursor,cursor+8000));cursor+=8000}
     }
     ws=new WebSocket('ws://'+location.host+'/parenting/scribe')
-    ws.onclose=()=>{if(!audio.ended)fail('전사 연결 실패')}
+    ws.onclose=()=>{if(!signal.aborted&&!audio.ended)fail('전사 연결 실패')}
     audio.onended=()=>{
       send()
       clearInterval(timer)
@@ -148,16 +150,20 @@ if(remote){
   page=await createGlassesPage(await waitForEvenAppBridge(),screen)
   page?.render(screen)
 }else{
-  audio.muted=location.search.includes('mute')
+  const sound=$('#sound')
+  const updateSound=()=>{sound.textContent=audio.muted?'소리 켜기':'소리 끄기'}
+  audio.muted=new URLSearchParams(location.search).has('mute')
+  sound.onclick=()=>{audio.muted=!audio.muted;updateSound()}
+  updateSound()
   scenes.forEach((s,i)=>{
     const b=document.createElement('button')
     b.innerHTML='<span>0'+(i+1)+'　'+names[i]+'</span>'+s.name
     b.onclick=()=>run(s)
     $('section').append(b)
   })
-  picker.onchange=()=>reset()
+
   $('#stop').onclick=()=>reset('정지')
-  document.onkeydown=e=>{if(!e.repeat&&/^[1-4]$/.test(e.key))run(scenes[+e.key-1])}
+  document.onkeydown=e=>{if(!e.repeat&&/^[1-6]$/.test(e.key))run(scenes[+e.key-1])}
   window.addEventListener('pagehide',()=>job?.abort())
   reset()
 }

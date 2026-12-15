@@ -4,7 +4,8 @@ import {build} from 'esbuild'
 import {attachScribe} from '../parenting/scribe'
 import {configureRelay,relay,remoteScene} from '../parenting/relay'
 import {requestProvider} from '../parenting/provider'
-import {token} from '../parenting/coach'
+import {compact} from './audio'
+import {token,route,generate} from '../parenting/coach'
 import {readInput,buildFastPrompt} from '../../server/lib/nunchi.js'
 
 const host='127.0.0.1:5198'
@@ -15,17 +16,26 @@ const bundle=await build({entryPoints:['showcase/stage.js'],bundle:true,format:'
 const assets=new Map<string,[string,Buffer|string]>()
 assets.set('/', ['text/html;charset=utf-8',file('stage.html')])
 assets.set('/stage.js',['application/javascript',bundle.outputFiles[0].text])
-const scenes=[1,2,3,4].map(i=>{
+const scenes=[1,2,3,4,5,6].map(i=>{
   const recording=file('neural/'+i+'.json')
   const {name,mode,ctx,turns}=JSON.parse(recording.toString())
   assets.set('/replay/'+i,['application/json',recording])
-  assets.set('/audio/'+i,['audio/wav',file('neural/'+i+'.wav')])
+  assets.set('/audio/'+i,['audio/wav',file(i>4?'../parenting/neural/'+(i-4)+'.wav':'neural/'+i+'.wav')])
   // Only speaker boundaries are supplied alongside the synthetic audio in live mode.
   return {i,name,mode,ctx,roles:turns.map(({start,who}:any)=>({start,who}))}
 })
 assets.set('/info',['application/json',JSON.stringify({live,scenes})])
 async function advise(body:any,signal:AbortSignal){
   const input=readInput(body)
+  if(input.mode==='PARENT'){
+    const scenario={mode:'PARENT' as const,speaker:'child' as const,text:input.transcript,previous:input.history.map((r:any)=>r.text)}
+    const decision=await route(scenario,signal,{facts:false})
+    if(decision.choice==='quiet')return {skip:true}
+    const {text}=await generate(scenario,signal)
+    if(!text)return {skip:true}
+    const [line,reason]=text.split('\n')
+    return {kind:'message',reason,text:line}
+  }
   if(relay()){
     const response=await remoteScene(body,signal)
     if(!response.ok||!response.result)throw Error('relay')
@@ -79,4 +89,3 @@ const server=createServer(async(req,res)=>{
 })
 if(live)attachScribe(server,host,undefined,compact)
 server.listen(5198,'127.0.0.1',()=>console.log('http://'+host,live?'LIVE + REPLAY':'REPLAY only'))
-import {compact} from './audio'
