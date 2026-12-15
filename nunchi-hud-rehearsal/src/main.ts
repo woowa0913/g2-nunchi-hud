@@ -115,13 +115,8 @@ async function waitMicReady() {
 // 중계 함수 깨우기: 앱을 열 때와 대화 화면에 들어갈 때(콜드 스타트를 첫 문장 전에 치른다)
 warmRelay(RELAY_BASE, RELAY_CODE)
 flow = createAppFlow({
-  controller: {
-    enter: (mode, demoMode) => {
-      warmRelay(RELAY_BASE, RELAY_CODE)
-      controller.enter(mode, demoMode)
-    },
-    tap: () => controller.tap(),
-  },
+  controller,
+  onEnterChat: () => warmRelay(RELAY_BASE, RELAY_CODE),
   mic,
   demo,
   scroll: chat.scroll,
