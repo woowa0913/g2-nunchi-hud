@@ -7,6 +7,7 @@ import { MODE_LABEL, type ContextTurn, type Mode, type NuanceResult } from '../s
 import { DEFAULT_CALIB, SPEAKER_LABEL, classifyByLevel, decideSpeaker, matchReply, type LevelCalib, type Speaker, type SpeakerDecision, type SpeechMeta } from './speaker'
 
 export interface HudView {
+  menu?: boolean
   /** 신호 줄: signal · 현재 모드 + 가장 큰 감정 (대화 줄 바로 아래) */
   top: string
   /** 중앙: intent */
@@ -118,12 +119,13 @@ export interface HudState {
   /** 화자가 애매해 추천을 바꾸지 않았을 때 알림 */
   speakerNote?: string | null
   /** 데모 모드(맥 스피커 대화) */
+  variant?: string
   demo?: boolean
 }
 
 /** 화면에 붙는 모드 표시. 예: [회사], [연애 데모] */
-export function modeTag(state: Pick<HudState, 'mode' | 'demo'>): string {
-  return `[${MODE_LABEL[state.mode]}${state.demo ? ' 데모' : ''}]`
+export function modeTag(state: Pick<HudState, 'mode' | 'demo' | 'variant'>): string {
+  return `[${MODE_LABEL[state.mode]}${state.variant ? " · " + state.variant : ""}${state.demo ? ' 데모' : ''}]`
 }
 
 export interface DecodeExtra {
@@ -169,7 +171,7 @@ export function buildView(state: HudState): HudView {
   }
   if (!result) {
     return {
-      top: state.speakerNote ? joinSignalLine(state.speakerNote, modeTag(state)) : `Nunchi HUD · ${modeTag(state)}`,
+      top: state.speakerNote ? joinSignalLine(state.speakerNote, modeTag(state)) : `눈치코치 · ${modeTag(state)}`,
       mid: '상대 말을 기다리는 중',
       bottom: `${state.demo ? GLASSES_HELP.demo : GLASSES_HELP.next}\n${GLASSES_HELP.mic}\n${GLASSES_HELP.back}`,
       best: -1,
@@ -245,6 +247,7 @@ export function createController(deps: ControllerDeps) {
       clearNotice()
       // 지금 모드의 예시만 돈다(탭으로 모드가 바뀌지 않게)
       const pool = DEMO_UTTERANCES.filter(d => d.mode === state.mode)
+      if (!pool.length) return
       state.demoIndex = (state.demoIndex + 1) % pool.length
       const demo = pool[state.demoIndex]
       state.utterance = demo.text
@@ -256,7 +259,8 @@ export function createController(deps: ControllerDeps) {
       await decodeCurrent()
     },
     /** 모드 선택 화면에서 고른 모드로 새 대화를 시작한다 */
-    enter(mode: Mode, demo: boolean) {
+    enter(mode: Mode, demo: boolean, variant?: string) {
+      state.variant = variant
       clearNotice()
       ++seq
       state.mode = mode

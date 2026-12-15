@@ -8,7 +8,6 @@ import { startDiagPainter } from './asr/diagPainter'
 import { createMicController } from './asr/micController'
 import { createDebouncer, toGlassesAction } from './glasses/input'
 import { createGlassesPage } from './glasses/render'
-import { menuView } from './hud/modes'
 import { createController, type HudState, type HudView } from './hud/controller'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
@@ -29,7 +28,7 @@ const controller = createController({
   speakerPolicy: () => (flow?.mode.demo ? 'replyOnly' : 'full'),
   // 앞 대화 문맥은 LLM 키가 있을 때만 분석에 쓰인다. 키가 없으면 마지막 한 문장만 룰로 본다.
   decode: (transcript, mode, context, extra) =>
-    decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies }),
+    flow?.mode.decode?.(transcript, mode, context, extra) ?? decodeNuance(transcript, mode, { ...LLM_OPTIONS, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies }),
   onSpeaker: decision => {
     diag.speaker(decision.speaker)
     console.log('NUNCHI_SPEAKER ' + JSON.stringify(decision)) // 판정만(발화 내용은 남기지 않음)
@@ -102,6 +101,7 @@ flow = createAppFlow({
     glasses?.render(view)
     console.log('NUNCHI_MENU ' + JSON.stringify(view))
   },
+  demoEnabled: () => document.querySelector<HTMLInputElement>("#demo-mode")?.checked ?? false,
   demoAvailable: () => demoVoiceAvailable(),
   waitMicReady,
   notice: text => controller.hear(text),
@@ -117,11 +117,12 @@ const FLOW_INPUT: Partial<Record<string, FlowInput>> = { next: 'tap', mode: 'up'
 
 mountUi({
   onTap: () => void appFlow.handle('tap'),
-  // 폰 버튼: 모드 선택 화면이면 다음 모드, 대화 중이면 모드 선택으로
-  onMode: () => void appFlow.handle(appFlow.screen === 'menu' ? 'down' : 'double'),
-  onSubmit: text => void controller.submit(text),
+  onMode: () => void appFlow.handle('down'),
+  onUp: () => void appFlow.handle('up'),
+  onBack: () => void appFlow.handle('double'),
+  onSubmit: text => { if (!inMenu()) void controller.submit(text) },
   onReset: newConversation,
-  onMic: () => void mic.toggle(),
+  onMic: () => void appFlow.handle('mic'),
   onMicSource: prefer => void mic.setPrefer(prefer),
 })
 mountCalib(document.querySelector('#mic-diag')!, next => (calib = next))
@@ -142,7 +143,7 @@ async function connectBridge(timeoutMs: number): Promise<EvenAppBridge | null> {
 
 async function startGlasses(b: EvenAppBridge) {
   bridge = b
-  glasses = await createGlassesPage(b, menuView(appFlow.menuIndex), hudDiagLine(diag.value))
+  glasses = await createGlassesPage(b, appFlow.menu(), hudDiagLine(diag.value))
   // 폰 마이크(SDK)는 시작 페이지 없이도 되므로 브리지만 있으면 붙이고, 오디오를 받으려고 구독도 항상 한다.
   mic.attachBridge(b, glasses !== null)
   setMicSourceVisible(true, glasses !== null, mic.simSpeech, mic.prefer)
@@ -175,7 +176,7 @@ async function startGlasses(b: EvenAppBridge) {
     setStatus('안경 화면을 만들지 못함 · 폰 미리보기', 'warn')
     return
   }
-  glasses.render(menuView(appFlow.menuIndex))
+  if (inMenu()) glasses.render(appFlow.menu())
   setStatus(LLM_ON ? `안경 연결됨 · ${LLM_LABEL}` : '안경 연결됨 · 룰 폴백', 'ok')
 }
 

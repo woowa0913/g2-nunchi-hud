@@ -368,7 +368,7 @@ describe('HUD 컨트롤러', () => {
   it('모드 전환(안경 위로 밀기)은 회사 ↔ 연애를 바꾸고 알림을 띄웠다가 지운다', async () => {
     const { controller, views, timers } = setup()
     controller.start()
-    expect(views.at(-1)!.top).toBe('Nunchi HUD · [회사]')
+    expect(views.at(-1)!.top).toBe('눈치코치 · [회사]')
     await controller.toggleMode()
     expect(controller.state.mode).toBe('LOVE')
     expect(views.at(-1)!.top).toBe('모드: 연애')
@@ -427,7 +427,7 @@ describe('HUD 컨트롤러', () => {
     expect(s.history).toEqual([])
     expect(s.mode).toBe('LOVE')
     expect(views.at(-1)!.heard).toBe('')
-    expect(views.at(-1)!.top).toBe('Nunchi HUD · [연애]')
+    expect(views.at(-1)!.top).toBe('눈치코치 · [연애]')
   })
 
   it('같은 말도 모드에 따라 다르게 읽는다', () => {
@@ -461,7 +461,7 @@ describe('HUD 컨트롤러', () => {
     const { controller, views } = setup()
     controller.hear('언제 밥')
     expect(views.at(-1)!.heard).toBe('언제 밥')
-    expect(views.at(-1)!.top).toContain('Nunchi HUD') // 아직 디코딩 전
+    expect(views.at(-1)!.top).toContain('눈치코치') // 아직 디코딩 전
     await controller.submit('언제 밥 한번 먹어요.')
     expect(views.at(-1)!.heard).toBe('언제 밥 한번 먹어요.')
     expect(views.at(-1)!.top).toContain('인사치레')
