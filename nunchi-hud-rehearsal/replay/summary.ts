@@ -17,8 +17,10 @@ export interface Summary {
   /** 첫 답이 뜰 때까지 걸린 시간의 중앙값 */
   medianFirstShownMs: number | null
   judged: number
-  /** 눈치 점수: 심판이 하나도 지적하지 않은 문장 수 */
+  /** 그중 심판이 하나도 지적하지 않은 문장 수 */
   passed: number
+  /** 눈치 점수(0~100): 채점한 문장 중 지적이 없는 문장의 비율. 채점하지 않았으면 null */
+  score: number | null
 }
 
 /** 심판의 지적 하나. right는 사람이 확인하기 전이면 undefined */
@@ -31,6 +33,8 @@ export interface Finding {
 
 export function summarize({ turns }: StoredConversation): Summary {
   const firstShown = turns.map(firstShownMs).filter(ms => ms !== null).sort((a, b) => a - b)
+  const judged = turns.flatMap(turn => turn.judgment ?? [])
+  const passed = judged.filter(judgment => !failedCriteria(judgment).length)
   return {
     heard: turns.length,
     unsure: turns.filter(turn => turn.decision?.speaker === 'unsure').length,
@@ -38,8 +42,9 @@ export function summarize({ turns }: StoredConversation): Summary {
     used: usedReplies(turns).size,
     aiFailed: turns.filter(turn => turn.answers.some(answer => answer.result.aiFailed)).length,
     medianFirstShownMs: firstShown.length ? firstShown[Math.ceil(firstShown.length / 2) - 1] : null,
-    judged: turns.filter(turn => turn.judgment).length,
-    passed: turns.filter(turn => turn.judgment && !failedCriteria(turn.judgment).length).length,
+    judged: judged.length,
+    passed: passed.length,
+    score: judged.length ? Math.round(passed.length / judged.length * 100) : null,
   }
 }
 

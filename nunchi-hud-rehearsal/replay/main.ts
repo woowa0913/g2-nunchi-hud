@@ -52,7 +52,7 @@ function show() {
   const selected = conversations.find(({ id }) => id === view) ?? conversations[0]
   if (view !== 'findings') view = selected.id
   list.replaceChildren(findingsLink(), ...conversations.map(conversationLink))
-  main.replaceChildren(...(view === 'findings' ? findingsPage() : [heading(selected), numbers(selected), timeline(selected.turns)]))
+  main.replaceChildren(...(view === 'findings' ? findingsPage() : [heading(selected), scoreBoard(selected), numbers(selected), timeline(selected.turns)]))
 }
 
 function findingsLink() {
@@ -61,7 +61,12 @@ function findingsLink() {
 }
 
 function conversationLink(conversation: StoredConversation) {
-  return link(conversation.id, title(conversation), `${when(conversation)} · ${conversation.turns.length}문장`)
+  const button = link(conversation.id, title(conversation), `${when(conversation)} · ${conversation.turns.length}문장`)
+  const { score } = summarize(conversation)
+  const badge = element('span', score === null ? 'score none' : 'score', score === null ? unscoredLabel(conversation) : String(score))
+  badge.title = '눈치 점수'
+  button.append(badge)
+  return button
 }
 
 function link(target: string, name: string, note: string) {
@@ -84,20 +89,35 @@ function heading(conversation: StoredConversation) {
     await source.remove(conversation.id).catch(error => alert(messageOf(error)))
     await load()
   })
-  const actions = element('div', 'actions')
-  actions.append(judgeButton(conversation), remove)
   const box = element('div', 'heading')
-  box.append(text, actions)
+  box.append(text, remove)
   return box
 }
 
-function judgeButton(conversation: StoredConversation) {
+function scoreBoard(conversation: StoredConversation) {
+  const { judged, passed, score } = summarize(conversation)
   const waiting = unjudgedTurns(conversation).length
-  const label = judging?.id === conversation.id ? `눈치 점수 매기는 중 ${judging.done}/${judging.total}`
-    : !PROMPT_PROFILE[conversation.mode] ? `${MODE_LABEL[conversation.mode]}는 눈치 점수 기준이 없어요`
-    : waiting ? `눈치 점수 매기기 (${waiting}문장)` : '점수 매길 문장 없음'
-  const button = element('button', '', label)
-  button.disabled = Boolean(judging) || !PROMPT_PROFILE[conversation.mode] || !waiting
+  const canJudge = PROMPT_PROFILE[conversation.mode] !== null
+  const value = element('p', score === null ? 'hero none' : 'hero', score === null ? unscoredLabel(conversation) : String(score))
+  if (score !== null) value.append(element('small', '', ' / 100'))
+  const basis = !canJudge ? `${MODE_LABEL[conversation.mode]} 대화는 아직 채점 기준이 없어요`
+    : [
+        judged ? `채점한 ${judged}문장 중 ${passed}문장이 지적 없음` : '채점하면 지적 없는 문장의 비율이 나와요',
+        judged > 0 && waiting > 0 && `${waiting}문장은 채점 전`,
+      ].filter(Boolean).join(' · ')
+  const box = element('section', 'score-board')
+  box.append(element('h3', '', '눈치 점수'), value, element('p', 'dim', basis))
+  if (canJudge && waiting) box.append(judgeButton(conversation, waiting))
+  return box
+}
+
+function unscoredLabel({ mode }: StoredConversation): string {
+  return PROMPT_PROFILE[mode] ? '채점 전' : '기준 없음'
+}
+
+function judgeButton(conversation: StoredConversation, waiting: number) {
+  const button = element('button', '', judging?.id === conversation.id ? `채점 중 ${judging.done}/${judging.total}` : `눈치 점수 매기기 (${waiting}문장)`)
+  button.disabled = Boolean(judging)
   button.addEventListener('click', () => void judgeAll(conversation))
   return button
 }
@@ -139,7 +159,6 @@ function numbers(conversation: StoredConversation) {
     ['말한 추천', `${summary.used} / ${summary.shown}`],
     ['AI 응답 없음', String(summary.aiFailed)],
     ['화자 애매', String(summary.unsure)],
-    ['눈치 점수(지적 없는 문장)', summary.judged ? `${summary.passed} / ${summary.judged}` : '-'],
   ])
 }
 
