@@ -6,7 +6,7 @@
 
 - 코드: `src/hud/speaker.ts`(일치·음량·결정), `src/asr/segmenter.ts`·`sdkMic.ts`(덩어리 dBFS·쉼), `src/hud/controller.ts`(나=기록·선택 표시 / 애매=추천 그대로), `src/calibUi.ts`(폰 화면 문턱 설정), `src/services/nuanceEngine.ts`(중계 `relay` 경로·speaker)
 - 계획과 달라진 점: LLM은 음량이 애매·없을 때만 화자를 정하고, **음량과 LLM이 나↔상대로 엇갈리면 애매**로 둔다(시뮬레이터에서 LLM이 큰 소리 내 말을 상대로 뒤집은 사례). 문턱은 폰 화면에서 바꿔 저장한다.
-- 키 중계: 카메라 릴레이 서버 `POST /api/nunchi`(g2-camera-relay PR #11~#13, gpt-4.1-mini, 분당 20·하루 400, 발화 로그 없음). 프롬프트는 서버에 있고 직전 추천 답·판단 근거(speaker_why)를 쓴다.
+- 키 중계: 눈치코치 중계 `POST /api/nunchi`(이 저장소 `server/`, 2단계 gpt-5.4-mini → gpt-4.1, 분당 120·하루 1,500, 발화 로그 없음). 예전에는 카메라 릴레이 서버(g2-camera-relay PR #11~#13)를 썼다. 프롬프트는 서버에 있고 직전 추천 답·판단 근거(speaker_why)를 쓴다.
 - 텍스트 코퍼스(`tests/corpus/speakerDialogues.ts`, 9대화 34문장, 가상 dB):
   - 룰만(중계 없음): 화자 정확도 30/34(88%), 나↔상대 뒤바뀜 0, 애매 4
   - 중계 LLM: 정확도 32/34(94%), 뒤바뀜 1(애매 음량 -35dB의 내 질문 되묻기 "아직 계획 없어요, 왜요?"를 상대로), 애매 1
