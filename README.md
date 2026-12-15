@@ -97,8 +97,8 @@ npm run corpus -- --engine rules --judge off
 
 | 환경 | 경로 |
 |---|---|
-| Even 앱(실기기, QR 개발 서버·베타 설치), 공식 evenhub-simulator | **SDK 마이크**(`audioControl(true, Glasses)` 기본, 폰 마이크 선택 시 `audioControl(true, Phone)`, PCM 16kHz) → 말이 0.8초 끊기면 한 덩어리 → **폰 안 Whisper base Q5_1(WASM)** 받아쓰기 → 해석 |
-| G2 Simulator 로컬(맥북) 모드 | 기본 **맥 마이크**(G2 Simulator가 넣은 SFSpeechRecognizer 대용, 폰 화면 출처 '맥 마이크(시뮬레이터)'). 출처를 **안경/폰 마이크**로 바꾸면 실기기와 같은 SDK → Whisper 경로(공식 시뮬레이터 마이크 입력, 가상 장치 BlackHole로 PCM 주입 가능) |
+| Even 앱(실기기, QR 개발 서버·베타 설치), 공식 evenhub-simulator | **SDK 마이크**(`audioControl(true, Glasses)` 기본, 폰 마이크 선택 시 `audioControl(true, Phone)`, PCM 16kHz) → 말소리 구간만 **ElevenLabs Scribe 실시간**(중계가 준 1회용 토큰으로 앱이 직접 연결)으로 보내고, 0.5초 쉬면 확정 → 해석. 실시간 확정이 1.2초 안에 안 오면 중계 경유 일괄 받아쓰기를 같이 띄우고, 둘 다 실패하면 **폰 안 Whisper base Q5_1(WASM)**(0.8초 쉼) |
+| G2 Simulator 로컬(맥북) 모드 | 기본 **맥 마이크**(G2 Simulator가 넣은 SFSpeechRecognizer 대용, 폰 화면 출처 '맥 마이크(시뮬레이터)'). 출처를 **안경/폰 마이크**로 바꾸면 실기기와 같은 SDK → ElevenLabs(→ Whisper) 경로(공식 시뮬레이터 마이크 입력, 가상 장치 BlackHole로 PCM 주입 가능) |
 | 일반 Chrome | 웹 음성(Web Speech API) |
 
 - Even 앱 WebView는 웹 마이크(`getUserMedia`·Web Speech) 권한을 주지 않습니다. 그래서 실기기에서 예전 코드는 "마이크 권한이 거부됐어요"로 멈췄습니다.
@@ -124,11 +124,12 @@ npm run corpus -- --engine rules --judge off
 
 ### AI 해석 연결
 
-- **실기기·배포본**: 카메라 릴레이 서버(`https://g2-camera-relay.vercel.app/api/nunchi`, 저장소 g2-camera-relay)가 OpenAI를 대신 부릅니다.
-  OpenAI 키는 서버 환경변수에만 있고, 앱에는 `.env`의 `NUNCHI_RELAY_CODE`(카메라 릴레이 비공개 베타 접근 코드)만 빌드 때 구워집니다.
-  앱은 받아쓴 글자·앞 대화·화자 추정·쉼만 보내고 프롬프트는 서버가 만듭니다. 서버 한도 분당 20·하루 400회, 발화 내용은 로그에 남기지 않습니다.
-  연결이 안 되거나 9초 안에 답이 없으면 룰 폴백.
-- **로컬 개발**: 같은 `NUNCHI_RELAY_CODE`가 있으면 개발 서버도 중계를 씁니다(실기기와 같은 경로). 없으면 사내 게이트웨이(`LLM_*`, Vite 프록시 `/llm`, 사내망 전용) → 그것도 없으면 룰 폴백.
+- **실기기·배포본**: 눈치코치 전용 중계(`https://g2-nunchi-coach.vercel.app`, 이 저장소 `server/`, Vercel 프로젝트 g2-nunchi-coach, main 푸시마다 자동 배포)가
+  OpenAI와 ElevenLabs를 대신 부릅니다. 키(`OPENAI_API_KEY`, `ELEVENLABS_API_KEY`)는 서버 환경변수에만 있고, 앱에는 `.env`의 `NUNCHI_ACCESS_CODE`(비공개 베타 접근 코드)만 빌드 때 구워집니다.
+  해석은 **2단계**: 빠른 답(gpt-5.4-mini)을 먼저 띄우고 다듬은 답(gpt-4.1, 답마다 이유)으로 바꿉니다. 모든 모드(회사·썸·소개팅·오래된 연인·육아)를 같은 길로 봅니다.
+  서버 한도 분당 120·하루 1,500회, 발화 내용은 로그에 남기지 않습니다. 둘 다 실패하거나 12초가 넘으면 룰 답을 "AI 응답 없음"과 함께 보여 줍니다.
+- **로컬 개발**: 같은 `NUNCHI_ACCESS_CODE`가 있으면 개발 서버도 중계를 씁니다(실기기와 같은 경로). 없으면 사내 게이트웨이(`LLM_*`, Vite 프록시 `/llm`, 사내망 전용, 받아쓰기는 Whisper) → 그것도 없으면 룰 폴백.
+- 중계 서버 실행·환경변수: `server/.env.example`, `cd server && npm test`(단위), `node dev.js`(로컬 8790).
 - `.env`는 커밋하지 않습니다. 접근 코드가 구워진 `.ehpk`도 커밋하지 않습니다.
 
 ## Even Hub 배포
@@ -140,15 +141,16 @@ npx evenhub upload nunchi-hud.ehpk -m "변경점"     # 버전 올린 뒤
 npx evenhub promote <version> --to beta
 ```
 
-- **배포 빌드(`vite build`)에는 LLM 키가 들어가지 않습니다.** `VITE_*` 키는 빈 값으로 고정되고, `NUNCHI_RELAY_CODE`(중계 접근 코드)만 구워집니다. 배포본은 중계 AI로 해석하고 실패하면 룰 폴백.
-- 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만), `network`(화이트리스트 `https://g2-camera-relay.vercel.app`만, 받아쓴 글자만 전송). 개인정보처리방침 초안: `nunchi-hud-rehearsal/store/privacy-policy.md`.
+- **배포 빌드(`vite build`)에는 LLM 키가 들어가지 않습니다.** `VITE_*` 키는 빈 값으로 고정되고, `NUNCHI_ACCESS_CODE`(중계 접근 코드)만 구워집니다. 배포본은 중계 AI로 해석하고 실패하면 룰 폴백.
+- 권한: `g2-microphone`, `phone-microphone`(마이크 듣기를 켰을 때만), `network`(화이트리스트 `https://g2-nunchi-coach.vercel.app`, `https://api.elevenlabs.io`, `wss://api.elevenlabs.io`). 말소리는 받아쓰기를 위해 ElevenLabs로, 받아쓴 글자는 해석을 위해 OpenAI로 갑니다. 개인정보처리방침: https://g2-nunchi-coach.vercel.app/privacy (요약 `nunchi-hud-rehearsal/store/privacy-policy.md`).
 - `npm run pack`은 모델을 먼저 받고 `--sdk-ver 0.0.16`으로 min_app_version(2.2.10)을 도장합니다. 패키지는 약 **58MB** — 문서상 실용 상한 약 10MB(넘으면 BLE 설치가 나빠짐, 하드 리밋 아님). 선택지는 docs/evenhub-compliance.md 7절.
 
 ## 한계
 
-- G2 마이크 받아쓰기는 공식 시뮬레이터(가상 마이크, 합성 음성)에서만 확인. 맥에서 문장당 약 1~4.5초. 실제 G2 음량·폰 속도·인식률은 실기기 확인 필요
+- 받아쓰기·추천은 G2 Simulator(가상 마이크, ElevenLabs·맥 합성 음성)에서만 측정: 같은 10문장 기준 말끝→받아쓰기 p50 0.9초, 말끝→첫 추천 p50 2.7초·p90 3.0초(2026-12-15). 실제 G2 음량·폰 네트워크·인식률은 실기기 확인 필요
 - 말 덩어리 문턱(`src/asr/segmenter.ts`의 `minRms` 등)은 시뮬레이터 음량 기준. 실기기에서 잘 안 잡히면 이 값을 조정
-- 배포본은 중계 AI(카메라 릴레이 서버 `/api/nunchi`, gpt-4.1-mini)로 해석하고, 중계가 실패·지연(9초)되면 룰 폴백(패턴 밖의 말은 "신호 불명확"). 중계 응답은 대략 2~6초
+- 배포본은 중계 2단계 AI로 해석하고, 실패·지연(12초)되면 룰 폴백("AI 응답 없음"). 중계 응답은 빠른 답 1.3~3초, 다듬은 답 1.7~4.7초(시뮬레이터 측정)
+- ElevenLabs 무보관 설정은 엔터프라이즈 전용이라 꺼져 있습니다(`ELEVENLABS_ZERO_RETENTION=1`로 켤 수 있음)
 - 실기기(a545743)에서 안경 마이크 받아쓰기가 HUD에 안 뜬다는 보고. 원인 미확정 → 진단 줄로 다음 실기기 시험에서 멈춘 단계 확인
 - 두 번 탭 종료 확인 창·길게 누르기·앱 메뉴·폰 마이크·모드 선택 화면·데모는 시뮬레이터로만 확인(시뮬레이터 0.9.5는 종료 확인 창 대신 빈 화면)
 - 화자 구분 음량 문턱은 시뮬레이터 값이 근거가 아님(시뮬레이터는 넣은 소리를 약 31dB 줄임). 실기기 진단 줄 dB를 보고 폰 화면에서 다시 맞춰야 함
