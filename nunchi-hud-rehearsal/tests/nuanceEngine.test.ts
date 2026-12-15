@@ -487,13 +487,13 @@ describe('HUD 컨트롤러', () => {
     expect(views.at(-1)!.top).not.toContain('완곡한 거절')
   })
 
-  it('대화 첫 화면 안내: 탭·길게(마이크)·두 번 탭(모드 선택). 밀기로 모드를 바꾼다는 안내는 없다', () => {
+  it('대화 첫 화면 안내: 탭·길게(마이크)·두 번 탭(대화 끝내기). 밀기로 모드를 바꾼다는 안내는 없다', () => {
     const { controller, views } = setup()
     controller.start()
     const text = Object.values(views.at(-1)!).join('\n')
     expect(text).toContain('탭: 예시 문장')
     expect(text).toContain('길게 누르기: 마이크')
-    expect(text).toContain('두 번 탭: 모드 선택으로')
+    expect(text).toContain('두 번 탭: 대화 끝내기')
     expect(text).not.toMatch(/밀기/)
     controller.enter('WORK', true)
     expect(Object.values(views.at(-1)!).join('\n')).toContain('탭: 데모 대화 시작')

@@ -191,7 +191,10 @@ export async function enterMode(menu: string[], demo = false, mic: 'mac' | 'glas
 }
 
 export async function backToMenu() {
+  const at = lastId()
   await input('double_click')
+  const left = await waitLog(/^NUNCHI_SCREEN (menu|recap)/, at)
+  if (left.message.endsWith('recap')) await input('click') // 요약을 닫는다
   await sleep(1200)
 }
 

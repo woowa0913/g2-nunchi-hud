@@ -1,7 +1,8 @@
-// 화면 흐름: 모드 선택(루트) ↔ 대화. 안경·폰 입력을 화면에 맞는 동작으로 바꾼다.
+// 화면 흐름: 모드 선택(루트) → 대화 → 요약 → 모드 선택. 안경·폰 입력을 화면에 맞는 동작으로 바꾼다.
 // - 모드 선택: 위/아래 = 고르기, 탭 = 들어가기, 두 번 탭 = 앱 종료 확인(shutDownPageContainer(1), Even Hub 규정)
 // - 대화: 들어오면 마이크 자동 켜짐, 탭 = 예시(데모 모드는 데모 대화), 길게 = 마이크 끄기/켜기,
-//   두 번 탭 = 모드 선택으로(마이크·데모 멈춤), 밀기 = 아무 동작 없음(링이 스쳐 모드가 바뀌던 문제)
+//   두 번 탭 = 대화 끝내기(마이크·데모 멈춤), 밀기 = 아무 동작 없음(링이 스쳐 모드가 바뀌던 문제)
+// - 요약: 탭이나 두 번 탭 = 모드 선택으로. 데모와 짧은 대화는 요약 없이 바로 모드 선택으로 간다
 // - 복귀(시스템 메뉴·백그라운드에서 돌아옴): 대화 중이면 마이크를 되살리고, 꺼져 있었으면 다시 켠다
 import type { Controller, HudView } from './controller'
 import { DEMO_SCRIPTS } from './demo'
@@ -15,8 +16,10 @@ export interface FlowDeps {
   onEnterChat?: () => void
   mic: { readonly listening: boolean; toggle(): Promise<void>; recover(): Promise<void> }
   demo: { start(mode: AppMode['mode']): Promise<void>; stop(): void }
-  /** 모드 선택 화면을 안경·폰에 그린다 */
   scroll?: (delta: number) => void
+  /** 대화를 끝낼 때 띄울 요약. 띄울 것이 없으면 null */
+  recap?: () => HudView | null
+  /** 모드 선택이나 요약 화면을 안경·폰에 그린다 */
   showMenu: (view: HudView) => void
   /** 데모 음성(맥 G2 Simulator)을 쓸 수 있는가 */
   demoEnabled?: () => boolean
@@ -30,12 +33,14 @@ export interface FlowDeps {
 }
 
 export function createAppFlow(deps: FlowDeps) {
-  let screen: 'menu' | 'chat' = 'menu'
+  let screen: 'menu' | 'chat' | 'recap' = 'menu'
+  let recap: HudView | null = null
   let index = 0
   let root = 0
   let parent: AppMode | undefined
   let current: Entry & { demo: boolean } = { ...resolveEntry(APP_MODES[0]), demo: false }
-  const menu = () => menuView(index, parent)
+  /** 대화 화면이 아닐 때 떠 있을 화면 */
+  const menu = () => recap ?? menuView(index, parent)
   const show = () => deps.showMenu(menu())
   function upLevel() {
     parent = undefined
@@ -85,13 +90,21 @@ export function createAppFlow(deps: FlowDeps) {
     if (mine === generation && current.demo) await startDemo(mine)
   }
 
-  async function backToMenu() {
+  async function leaveChat() {
     ++generation
     deps.demo.stop()
+    recap = (!current.demo && deps.recap?.()) || null
+    screen = recap ? 'recap' : 'menu'
+    log(`NUNCHI_SCREEN ${screen}`)
+    show()
+    await micOff()
+  }
+
+  function closeRecap() {
+    recap = null
     screen = 'menu'
     log('NUNCHI_SCREEN menu')
     show()
-    await micOff()
   }
 
   return {
@@ -119,7 +132,11 @@ export function createAppFlow(deps: FlowDeps) {
         else if (input === 'double') parent ? upLevel() : deps.exitConfirm()
         return
       }
-      if (input === 'double') return backToMenu()
+      if (screen === 'recap') {
+        if (input === 'tap' || input === 'double') closeRecap()
+        return
+      }
+      if (input === 'double') return leaveChat()
       if (input === 'mic') return deps.mic.toggle()
       if (input === 'resume') {
         await deps.mic.recover()

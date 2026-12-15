@@ -6,7 +6,7 @@ import { createDemo, DEMO_SCRIPTS } from '../src/hud/demo'
 import { APP_MODES, menuView, moveMenu } from '../src/hud/modes'
 import { decodeByRule } from '../src/services/nuanceEngine'
 
-function setup(opts: { demoOk?: boolean; demo?: boolean } = {}) {
+function setup(opts: { demoOk?: boolean; demo?: boolean; recap?: HudView } = {}) {
   const log: string[] = []
   const menus: HudView[] = []
   const mic = {
@@ -31,6 +31,7 @@ function setup(opts: { demoOk?: boolean; demo?: boolean } = {}) {
     onEnterChat: () => entered++,
     mic,
     demo: demo as FlowDeps['demo'],
+    recap: () => opts.recap ?? null,
     showMenu: v => menus.push(v),
     demoEnabled: () => !!opts.demo,
     demoAvailable: async () => opts.demoOk ?? true,
@@ -202,6 +203,44 @@ describe('대화 화면', () => {
     expect(mic.listening).toBe(true)
     await flow.handle('tap')
     expect(controller.state.result?.ruleId).toBe('couple-not-ok')
+  })
+})
+
+describe('요약 화면', () => {
+  const recap: HudView = { menu: true, heard: '시험 요약', top: '', mid: '', bottom: '', best: -1, recap: [] }
+
+  it('대화를 끝내면 마이크를 끄고 요약을 띄우며, 탭이나 두 번 탭으로 고르던 줄에 돌아온다', async () => {
+    for (const close of ['tap', 'double'] as const) {
+      const { flow, mic, menus, log, exits } = setup({ recap })
+      flow.start()
+      await flow.handle('tap')
+      await flow.handle('down')
+      await flow.handle('tap')
+      await flow.handle('double')
+      expect(flow.screen).toBe('recap')
+      expect(menus.at(-1)).toBe(recap)
+      expect(flow.menu()).toBe(recap)
+      expect(mic.listening).toBe(false)
+      for (const ignored of ['up', 'down', 'mic', 'resume'] as const) await flow.handle(ignored)
+      expect(flow.screen).toBe('recap')
+      expect(mic.listening).toBe(false)
+      expect(mic.recovers).toBe(0)
+      await flow.handle(close)
+      expect(flow.screen).toBe('menu')
+      expect(menus.at(-1)!.best).toBe(1)
+      expect(log.slice(-2)).toEqual(['NUNCHI_SCREEN recap', 'NUNCHI_SCREEN menu'])
+      expect(exits()).toBe(0)
+    }
+  })
+
+  it('데모는 요약 없이 바로 모드 선택으로 간다', async () => {
+    const { flow } = setup({ recap, demo: true })
+    flow.start()
+    await flow.handle('tap')
+    await flow.handle('tap')
+    expect(flow.mode.demo).toBe(true)
+    await flow.handle('double')
+    expect(flow.screen).toBe('menu')
   })
 })
 

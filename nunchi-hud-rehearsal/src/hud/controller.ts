@@ -11,6 +11,8 @@ export interface HudView {
   menuIcons?: Mode[]
   parentIcon?: Mode
   conversation?: import('./conversation').Conversation
+  /** 대화가 끝난 뒤의 요약 숫자. 있으면 안내는 bottom에 둔다 */
+  recap?: import('./recap').RecapFigure[]
   /** 신호 줄: signal · 현재 모드 + 가장 큰 감정 (대화 줄 바로 아래) */
   top: string
   /** 중앙: intent */
