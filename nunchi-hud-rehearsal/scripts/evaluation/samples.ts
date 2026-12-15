@@ -21,6 +21,9 @@ export interface Sample {
   context: ContextTurn[]
   result: NuanceResult
   suggestion?: Suggestion
+  /** 화면에 처음 답이 뜬 시간. 빠른 답이 없으면 elapsedMs와 같다 */
+  firstAnswerMs: number
+  /** 마지막 답이 뜬 시간 */
   elapsedMs: number
 }
 
@@ -54,15 +57,24 @@ export async function collectSamples(
         await sleep(paceMs)
         const start = performance.now()
         // 코퍼스는 모두 상대 말이다. 화자 구분은 화자 코퍼스가 따로 잰다
-        const result = await decode(turn.text, mode, context, { hint: 'other', gapMs: null, shownReplies })
+        let earlyMs: number | undefined
+        const result = await decode(turn.text, mode, context, {
+          hint: 'other', gapMs: null, shownReplies, onEarly: () => { earlyMs = performance.now() - start },
+        })
         const elapsedMs = performance.now() - start
         const suggestion = suggestionOf(result)
         shownReplies = suggestion?.kind === 'choices' ? suggestion.items : []
-        samples.push({ situation, turn, context, result, suggestion, elapsedMs })
+        samples.push({ situation, turn, context, result, suggestion, firstAnswerMs: earlyMs ?? elapsedMs, elapsedMs })
       }
     }
   }
   return samples
+}
+
+/** AI 경로가 끊긴 채 룰 답을 AI 점수로 내지 않도록, 긴 실행 전에 AI가 실제로 답하는지 확인한다 */
+export async function checkAiAnswers(decode: Decode, mode: Mode, text: string): Promise<void> {
+  const { source } = await decode(text, mode, [], { hint: 'other', gapMs: null })
+  if (source !== 'llm') throw new Error('AI가 답하지 않아 룰로 해석됐어요. 주소·접근 코드·한도를 확인해 주세요')
 }
 
 export function sleep(ms: number): Promise<void> {

@@ -4,6 +4,10 @@
 import type { Speaker } from '../hud/speaker'
 import type { ContextTurn, Mode, NuanceResult } from './nuanceEngine'
 
+/** 눈치코치 중계(AI 해석·받아쓰기 토큰, Vercel 프로젝트 g2-nunchi-coach). app.json network whitelist와 같아야 한다 */
+export const RELAY_BASE = 'https://g2-nunchi-coach.vercel.app'
+export const RELAY_DECODE_URL = `${RELAY_BASE}/api/nunchi`
+
 export type Stage = 'fast' | 'full'
 
 export interface RelayDecodeInput {

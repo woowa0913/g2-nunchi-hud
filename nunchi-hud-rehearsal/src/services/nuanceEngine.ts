@@ -1018,9 +1018,10 @@ export async function decodeNuance(transcript: string, mode: Mode, opts: DecodeO
   const profile = PROMPT_PROFILE[mode]
   let llm: NuanceResult | null
   if (opts.apiFormat === 'relay') {
+    if (!opts.apiUrl) throw new Error('중계 주소(apiUrl)가 없어요')
     llm = await decodeTwoStage(
       { transcript, mode, turns: (opts.turns ?? []).slice(-MAX_CONTEXT_TURNS), hint: opts.hint ?? null, gapMs: opts.gapMs ?? null, shownReplies: opts.shownReplies ?? [] },
-      { url: opts.apiUrl ?? '', code: opts.relayCode ?? '', fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? RELAY_TIMEOUT_MS, parse: parseLlmJson, onEarly: opts.onEarly },
+      { url: opts.apiUrl, code: opts.relayCode ?? '', fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? RELAY_TIMEOUT_MS, parse: parseLlmJson, onEarly: opts.onEarly },
     )
   } else if (profile) {
     llm = await decodeByLlm(transcript, mode, profile, opts)

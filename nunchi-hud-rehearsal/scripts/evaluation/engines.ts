@@ -1,5 +1,6 @@
 // 평가할 해석 경로. 주소·제한 시간은 앱이 쓰는 값과 같다.
 import { GATEWAY_TIMEOUT_MS, RELAY_TIMEOUT_MS, type DecodeOptions } from '../../src/services/nuanceEngine'
+import { RELAY_DECODE_URL } from '../../src/services/relayDecode'
 
 export type EngineName = 'rules' | 'gateway' | 'relay'
 export type Environment = Record<string, string>
@@ -30,8 +31,8 @@ export const ENGINES: Record<EngineName, Engine> = {
   relay: {
     title: '중계',
     repeats: 3,
-    paceMs: 3300, // 중계 한도(분당 20회) 아래
-    options: env => ({ apiFormat: 'relay', relayCode: required(env, 'NUNCHI_RELAY_CODE'), timeoutMs: RELAY_TIMEOUT_MS }),
+    paceMs: 1500, // 문장마다 두 번 부른다. 앱 사용자와 나눠 쓰는 중계 한도(NUNCHI_LIMIT_PER_MINUTE) 아래로 둔다
+    options: env => ({ apiFormat: 'relay', apiUrl: RELAY_DECODE_URL, relayCode: required(env, 'NUNCHI_ACCESS_CODE'), timeoutMs: RELAY_TIMEOUT_MS }),
   },
 }
 

@@ -13,9 +13,9 @@ import { createController, type HudState, type HudView } from './hud/controller'
 import { decodeNuance } from './services/nuanceEngine'
 import { mountUi, renderPreview, setDiag, setMic, setMicSourceVisible, setStatus } from './ui'
 
-import { CLOUD_STT_ON, LLM_LABEL, LLM_ON, LLM_OPTIONS, RELAY_BASE, RELAY_CODE } from './services/llmConfig'
+import { CLOUD_STT_ON, LLM_LABEL, LLM_ON, LLM_OPTIONS, RELAY_CODE } from './services/llmConfig'
 import { createRelayStt } from './services/relayStt'
-import { warmRelay } from './services/relayDecode'
+import { RELAY_BASE, warmRelay } from './services/relayDecode'
 import { createCloudStt } from './asr/cloudStt'
 
 let glasses: Awaited<ReturnType<typeof createGlassesPage>> = null

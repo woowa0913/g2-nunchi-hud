@@ -12,7 +12,7 @@ import { loadEnv } from './env'
 import { ENGINES, type EngineName } from './evaluation/engines'
 import { createJudge, judgeOptions, type Judge, type Judgment } from './evaluation/judge'
 import { renderReport, scorecardTable, type TargetReport } from './evaluation/report'
-import { collectSamples, corpusOf, evaluationTargets, sleep, type Decode, type Sample, type Target } from './evaluation/samples'
+import { checkAiAnswers, collectSamples, corpusOf, evaluationTargets, sleep, type Decode, type Sample, type Target } from './evaluation/samples'
 import { scorecard } from './evaluation/score'
 
 const JUDGE_CONCURRENCY = 4
@@ -25,6 +25,10 @@ async function main() {
   const judgeSettings = judgeOn ? judgeOptions(env) : null
   const judge = judgeSettings && createJudge(judgeSettings, fetch)
   const { evaluated, notEvaluated } = plan(modeLabel)
+  if (engineName !== 'rules' && evaluated.length) {
+    const [{ target, dialogues }] = evaluated
+    await checkAiAnswers(target.decode ?? sharedDecode, target.mode, dialogues[0].turns[0].text)
+  }
   if (judge) await checkJudge(judge, evaluated)
 
   const directory = join('e2e-shots', 'corpus')
@@ -73,7 +77,7 @@ function readArguments(): { engineName: EngineName; judgeOn: boolean; modeLabel?
 
 function sharedDecoder(options: DecodeOptions): Decode {
   return (transcript, mode, context, extra) =>
-    decodeNuance(transcript, mode, { ...options, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies })
+    decodeNuance(transcript, mode, { ...options, turns: context, hint: extra?.hint ?? null, gapMs: extra?.gapMs ?? null, shownReplies: extra?.shownReplies, onEarly: extra?.onEarly })
 }
 
 function plan(modeLabel: string | undefined) {
