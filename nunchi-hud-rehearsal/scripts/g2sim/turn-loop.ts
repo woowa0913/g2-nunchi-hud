@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DIALOGS, backToMenu, enterMode, poll, speak, startLocal, type Row } from './coach-loop'
-import { ROOT, api, entries, pngSize, shot } from './lib'
+import { DIALOGS, backToMenu, poll, speak, startLocal, type Row } from './coach-loop'
+import { ROOT, api, entries, input, lastId, pickMic, pngSize, shot, sleep, waitLog } from './lib'
 import { ttsPcm } from './tts-cache'
 
 const args = process.argv.slice(2)
@@ -17,12 +17,39 @@ const RELAY = 'https://g2-nunchi-coach.vercel.app'
 mkdirSync(OUT, { recursive: true })
 
 type Key = 'work' | 'dating' | 'blind' | 'couple' | 'parent'
-const MODES: Record<Key, { mode: string; menu: string[]; first: string; script?: string[] }> = {
-  work: { mode: 'WORK', menu: ['click', 'click'], first: '이번 주 금요일까지 보고서 가능할까요?' },
-  dating: { mode: 'LOVE', menu: ['down', 'click', 'click'], first: '오늘 즐거웠어요. 다음에 또 봐요.' },
-  blind: { mode: 'BLIND_DATE', menu: ['down', 'click', 'down', 'click'], first: '사진보다 실물이 훨씬 나으시네요.' },
-  couple: { mode: 'COUPLE', menu: ['down', 'click', 'down', 'down', 'click'], first: '요즘 나한테 좀 무심한 것 같아.' },
-  parent: { mode: 'PARENT', menu: ['down', 'down', 'click'], first: DIALOGS.parent.lines[0], script: DIALOGS.parent.lines.slice(1) },
+// path: 메뉴 글자(최상위, 하위). 메뉴는 마지막 위치를 기억하므로 화면 로그(NUNCHI_MENU)를 보며 찾아간다
+const MODES: Record<Key, { mode: string; path: string[]; screen: string; first: string; script?: string[] }> = {
+  work: { mode: 'WORK', path: ['회사', '일잘러'], screen: 'work/pro', first: '이번 주 금요일까지 보고서 가능할까요?' },
+  dating: { mode: 'LOVE', path: ['연애', '썸·연인'], screen: 'love/dating', first: '오늘 즐거웠어요. 다음에 또 봐요.' },
+  blind: { mode: 'BLIND_DATE', path: ['연애', '소개팅'], screen: 'love/blind-date', first: '사진보다 실물이 훨씬 나으시네요.' },
+  couple: { mode: 'COUPLE', path: ['연애', '오래된 연인'], screen: 'love/couple', first: '요즘 나한테 좀 무심한 것 같아.' },
+  parent: { mode: 'PARENT', path: ['육아'], screen: 'parenting', first: DIALOGS.parent.lines[0], script: DIALOGS.parent.lines.slice(1) },
+}
+
+/** 마지막 메뉴 화면: 단계(최상위면 null, 하위면 부모 글자)와 커서 글자 */
+function menuState(): { parent: string | null; cursor: string } | null {
+  const e = [...entries].reverse().find(x => x.message.startsWith('NUNCHI_MENU ') || x.message.startsWith('NUNCHI_SCREEN chat'))
+  if (!e || e.message.startsWith('NUNCHI_SCREEN')) return null
+  const m = JSON.parse(e.message.slice(12)) as { heard: string; bottom: string }
+  const parent = m.heard.includes('/') ? m.heard.split('/').pop()!.trim() : null
+  const cursor = (m.bottom.split('\n').find(l => l.startsWith('>')) ?? '').replace('>', '').trim()
+  return { parent, cursor }
+}
+
+async function goto(path: string[], screen: string) {
+  const since = lastId()
+  for (let step = 0; step < 16; step++) {
+    await poll()
+    const st = menuState()
+    if (!st) break
+    const want = st.parent === null ? path[0] : st.parent === path[0] ? path[1] : null
+    if (want === null) await input('double_click') // 다른 하위 메뉴 → 최상위로
+    else await input(st.cursor === want ? 'click' : 'down')
+    await sleep(700)
+  }
+  await waitLog(new RegExp(`^NUNCHI_SCREEN chat ${screen}$`), since, 8000)
+  await pickMic('glasses')
+  await sleep(2500)
 }
 const KEYS = arg('--modes', 'work,dating,blind,couple,parent').split(',') as Key[]
 
@@ -56,7 +83,7 @@ async function main() {
   await startLocal()
   for (const key of KEYS) {
     const m = MODES[key]
-    await enterMode(m.menu)
+    await goto(m.path, m.screen)
     await shot(OUT, `${key}-start`)
     let other = m.first
     let prevReplies: string[] = []
