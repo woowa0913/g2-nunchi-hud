@@ -2,6 +2,7 @@
 // 앱이 프롬프트를 통째로 보내면 아무 질문이나 시킬 수 있는 공짜 중계가 되므로, 앱은 구조화된 값만 보내고
 // 프롬프트는 여기서 만든다. 받아쓴 문장(발화 내용)은 로그에 남기지 않는다(상태 코드·길이만).
 const { config } = require('./config')
+const { jevFast, wantsJev } = require('./jevFast')
 const { readWorkCtx, workFullLines, workFastLines } = require('./workCoach')
 
 class NunchiError extends Error {
@@ -45,7 +46,9 @@ function readInput(b) {
   const model = config.nunchi.allowModelOverride && config.nunchi.modelChoices.includes(b.model) ? b.model : null
   // 회사 모드: 상대·자리·답변 유형·상태 메모(다른 모드·예전 앱은 null)
   const work = readWorkCtx(mode, b.ctx)
-  return { mode, transcript, history, hint, gapMs, shown, stage, model, work }
+  // 빠른 단계 엔진 비교용(lib/jevFast.js). 없으면 설정 기본값
+  const engine = b.engine === 'jev' || b.engine === 'openai' ? b.engine : null
+  return { mode, transcript, history, hint, gapMs, shown, stage, model, work, engine }
 }
 
 const WHO = { me: '나(착용자)', other: '상대', unsure: '누군지 모름' }
@@ -189,6 +192,10 @@ async function callModel(input, temperature) {
 
 async function decode(input) {
   if (config.mock) return { model: 'mock', result: MOCK }
+  if (wantsJev(input)) {
+    const result = await jevFast(input)
+    if (result) return { model: 'jev-latest', result }
+  }
   const first = await callModel(input, 0.2)
   // 같은 답 반복 금지: 다듬은 답(full)이 직전 추천과 2개 이상 똑같으면 한 번 더 만든다(온도를 올려)
   if (input.stage === 'full' && repeatedCount(first.result, input.shown) >= 2) {

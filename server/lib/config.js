@@ -26,6 +26,10 @@ const config = {
     model: env.NUNCHI_MODEL || 'gpt-4.1',
     fastModel: env.NUNCHI_FAST_MODEL || 'gpt-5.4-mini',
     fastTimeoutMs: 6000,
+    // 빠른 단계를 Jev(분류 모델, lib/jevFast.js)로 고를지: 'openai'(기본) | 'jev'. 요청의 engine이 우선(비교 실측용)
+    fastEngine: env.NUNCHI_FAST_ENGINE === 'jev' ? 'jev' : 'openai',
+    // Jev가 이보다 늦으면 OpenAI 빠른 경로로 넘어간다(넘어가면 그만큼 늦어지므로 짧게)
+    jevTimeoutMs: num(env.NUNCHI_JEV_TIMEOUT_MS, 2500),
     // gpt-5 계열을 고를 때 생각 깊이. 'none'이 가장 빠르다(모델이 지원하지 않으면 'minimal')
     reasoningEffort: env.NUNCHI_REASONING_EFFORT || 'none',
     timeoutMs: 12000,
