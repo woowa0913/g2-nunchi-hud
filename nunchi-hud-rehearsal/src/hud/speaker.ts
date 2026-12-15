@@ -94,6 +94,8 @@ export interface SpeakerDecision {
   by: 'reply' | 'llm' | 'level' | 'conflict' | 'default'
   /** 추천 일치일 때 그 줄 번호(0부터) */
   replyIndex?: number
+  /** 다듬은 답으로 바뀌기 전의 빠른 답을 읽었다. replyIndex는 빠른 답의 줄 번호 */
+  quick?: true
 }
 
 /**

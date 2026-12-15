@@ -248,11 +248,13 @@ export function createController(deps: ControllerDeps) {
   let droppedUpTo = 0
   /** 화면의 추천이 답하는 문장. 탭 예시·새 대화면 null */
   let answered: Utterance | null = null
+  /** 다듬은 답으로 바뀌기 전의 빠른 답. 착용자가 이미 읽기 시작했을 수 있다 */
+  let quick: NuanceResult | null = null
   /** 뒤에 온 말이 상대 말인지 아직 몰라 띄우지 않은 답 */
   let held: Answer | null = null
   function clearAnswers() {
     droppedUpTo = ++seq // 진행 중인 해석 결과는 버린다
-    answered = held = null
+    answered = quick = held = null
   }
   let noticeTimer: unknown = null
   /** 회사 모드 코치(상대·자리·답변 유형). 다른 모드는 null이라 예전과 같다 */
@@ -263,8 +265,17 @@ export function createController(deps: ControllerDeps) {
   /** 착용자가 말한 답의 유형을 센다: 추천 일치 줄, 아니면 충분히 비슷한 추천 */
   function countPick(text: string, replyIndex: number | undefined) {
     if (!coach || !state.result) return
-    const index = replyIndex ?? matchReply(text, state.result.replies, STYLE_MATCH)?.index
-    if (index !== undefined) coach.pick(coach.stylesFor(state.result.styles)[index])
+    const match = replyIndex === undefined ? matchShown(text, STYLE_MATCH) : { index: replyIndex, result: state.result }
+    if (match) coach.pick(coach.stylesFor(match.result.styles)[match.index])
+  }
+  /** 지금 떠 있는 추천과 그 앞의 빠른 답 중 들은 말과 가장 비슷한 줄 */
+  function matchShown(text: string, threshold?: number) {
+    let best: { index: number; score: number; result: NuanceResult } | null = null
+    for (const result of [state.result, quick]) {
+      const match = result && matchReply(text, shownReplies(result), threshold)
+      if (match && (!best || match.score > best.score)) best = { ...match, result }
+    }
+    return best
   }
 
   function paint() {
@@ -404,7 +415,7 @@ export function createController(deps: ControllerDeps) {
       if (!trimmed) return
       clearNotice()
       state.live = ''
-      const replyMatch = matchReply(trimmed, shownReplies(state.result))
+      const replyMatch = matchShown(trimmed)
       const replyOnly = deps.speakerPolicy?.() === 'replyOnly'
       const level = replyOnly ? null : classifyByLevel(meta, deps.calib?.() ?? DEFAULT_CALIB)
       const turn: ContextTurn = { who: replyMatch ? 'me' : (level ?? 'other'), text: trimmed }
@@ -412,7 +423,15 @@ export function createController(deps: ControllerDeps) {
       const context = rollingWindow(state.history, limit)
       state.history = rollingWindow([...state.history, turn], limit + 1)
       const heard: Utterance = { text: trimmed, turn, context, mine: ++seq }
-      if (replyMatch) return settle(heard, decideSpeaker({ replyMatch, level }), null)
+      if (replyMatch) {
+        // 빠른 답을 읽었으면 그 답을 다시 띄워 읽은 줄을 표시한다
+        const replaced = replyMatch.result === quick
+        if (replaced) {
+          state.result = quick
+          quick = null
+        }
+        return settle(heard, { ...decideSpeaker({ replyMatch, level }), ...(replaced ? { quick: true } : {}) }, null)
+      }
       state.analyzing = true
       paint()
       let settled = false
@@ -474,12 +493,14 @@ export function createController(deps: ControllerDeps) {
     state.result = result
     state.selected = -1
     answered = to
+    quick = null
   }
 
   /** 빠른 답을 다듬은 답으로 바꾼다. 착용자가 이미 추천을 말했으면 그대로 둔다 */
   function refine(to: Utterance, result: NuanceResult) {
     if (held?.to === to) held = { ...held, result }
     if (answered !== to || overtaken(to) || (state.selected ?? -1) >= 0) return
+    quick = state.result
     state.result = result
     paint()
   }

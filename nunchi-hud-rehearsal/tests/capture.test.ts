@@ -53,6 +53,19 @@ describe('대화 기록기', () => {
     expect([...usedReplies(turns)]).toEqual([[0, { answer: 1, reply: 1 }]])
   })
 
+  it('다듬은 답이 뜬 뒤에 읽은 빠른 답은 빠른 답의 줄로 남긴다', async () => {
+    const session = recordedController(async (_text, _mode, _context, extra) => {
+      extra?.onEarly?.(answer({ replies: ['빠른 첫째 답이에요', '서두르는 둘째 줄', '급하게 만든 셋째'] }))
+      session.wait(800)
+      return answer()
+    })
+    await session.say('가나다')
+    session.wait(800)
+    await session.say('서두르는 둘째 줄')
+    const { turns } = await session.saved()
+    expect([...usedReplies(turns)]).toEqual([[0, { answer: 0, reply: 1 }]])
+  })
+
   it('내가 말하는 동안 온 답은 그 답을 부른 상대 말에 남기고, 그 전에 읽은 추천은 앞 답에 남긴다', async () => {
     let finish: (result: NuanceResult) => void = () => {}
     const before = answer({ replies: ['먼저 떠 있던 답', '둘째 자리 문장', '셋째 자리 글귀'] })

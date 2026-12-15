@@ -70,10 +70,11 @@ export function usedReplies(turns: CapturedTurn[]): Map<number, UsedReply> {
   const used = new Map<number, UsedReply>()
   for (const { decision, heardMs } of turns) {
     if (decision?.by !== 'reply' || decision.replyIndex === undefined) continue
-    const screens = turns.flatMap((turn, i) => turn.answers.map((answer, at) => ({ i, at, since: answer.shownMs === null ? Infinity : turn.heardMs + answer.shownMs })))
+    const screens = turns.flatMap((turn, i) => turn.answers.map((answer, at) => ({ i, at, step: answer.step, since: answer.shownMs === null ? Infinity : turn.heardMs + answer.shownMs })))
     const last = screens.filter(({ since }) => since <= heardMs).sort((a, b) => a.since - b.since).at(-1)
     if (!last) continue
-    used.set(last.i, { answer: last.at, reply: decision.replyIndex })
+    const read = decision.quick ? screens.find(({ i, step }) => i === last.i && step === 'early')! : last
+    used.set(read.i, { answer: read.at, reply: decision.replyIndex })
   }
   return used
 }

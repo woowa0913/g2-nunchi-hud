@@ -165,6 +165,19 @@ describe('컨트롤러: 말이 겹칠 때의 추천', () => {
     expect(replies()).toBeUndefined()
   })
 
+  it('다듬은 답으로 바뀐 뒤 빠른 답을 읽으면 그 답을 다시 띄워 표시하고 유형을 센다', async () => {
+    const { controller, asked, decisions, say, replies } = talk()
+    say('질문', other)
+    asked[0].early(ai(NEW.replies, { styles: ['pro', 'bond', 'listen'] }))
+    await asked[0].finish(REFINED)
+    expect(replies()).toEqual(REFINED.replies)
+    say(NEW.replies[1], unclear)
+    expect(replies()).toEqual(NEW.replies)
+    expect(controller.state.selected).toBe(1)
+    expect(controller.coach!.picks).toEqual(['bond'])
+    expect(decisions.at(-1)).toEqual([{ speaker: 'me', by: 'reply', replyIndex: 1, quick: true }, 0])
+  })
+
   it('추천을 이미 말했으면 늦게 온 다듬은 답으로 바꾸지 않는다', async () => {
     const { controller, asked, say, replies } = talk()
     say('질문', other)
@@ -173,6 +186,18 @@ describe('컨트롤러: 말이 겹칠 때의 추천', () => {
     await asked[0].finish(REFINED)
     expect(replies()).toEqual(NEW.replies)
     expect(controller.state.selected).toBe(0)
+  })
+
+  it('다음 상대 말의 답이 뜨면 앞의 빠른 답은 추천으로 치지 않는다', async () => {
+    const { controller, asked, say } = talk()
+    say('질문', other)
+    asked[0].early(NEW)
+    await asked[0].finish(REFINED)
+    say('다음 질문', other)
+    await asked[1].finish(OLD)
+    say(NEW.replies[0], other)
+    await asked[2].finish(REFINED)
+    expect(controller.state).toMatchObject({ heardWho: 'other', selected: -1 })
   })
 })
 
