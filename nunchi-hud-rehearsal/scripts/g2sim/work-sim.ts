@@ -1,6 +1,7 @@
 // G2 Simulator 로컬 모드 회사 대화 전후 비교: 같은 ElevenLabs 캐시 음성 8문장(상대)과 맥 Minsu(나, 추천을 읽음)로
 // 첫 추천 지연(말 끝 → 첫 추천 화면)·시작 질문·상단 표시·유형 확정을 기록한다. 시뮬레이터 결과이며 실기기 결과가 아니다.
 // 다른 시험과 겹치지 않게 시뮬레이터가 쉬고 있을 때만 띄운다(돌고 있으면 기다린다. 남의 실행을 멈추지 않는다).
+// 가상 장치 번호는 BLACKHOLE_INDEX(ffmpeg -list_devices 순서, 장치를 꽂고 빼면 바뀐다)
 // 실행: npx tsx scripts/g2sim/work-sim.ts --ref main --label before
 //       npx tsx scripts/g2sim/work-sim.ts --ref main --label after --ask 상사,회의 --pick 1,1,0
 import { execFileSync } from 'node:child_process'
@@ -17,6 +18,8 @@ const LABEL = arg('--label', REF)
 const ASK = arg('--ask', '') ? arg('--ask', '').split(',') : []
 const PICK = arg('--pick', '0').split(',').map(Number) // 턴마다 읽을 추천 번호(0부터), 모자라면 마지막 값
 const LINES = DIALOGS.work.lines.slice(0, Number(arg('--lines', '8')))
+// 상대 음량(dB). coach-loop --tts(머지 전 기준 측정)는 캐시 음성을 그대로 넣었으므로 비교할 때는 --gain 0
+const GAIN = arg('--gain', '-8')
 const OUT = join(ROOT, 'e2e-shots', 'work-sim', LABEL)
 mkdirSync(OUT, { recursive: true })
 
@@ -39,7 +42,7 @@ function mePcm(name: string, text: string): string {
 
 function otherPcm(name: string, src: string): string {
   const pcm = join(OUT, `${name}.pcm`)
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', src, '-af', 'volume=-8dB', '-f', 's16le', pcm])
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', src, '-af', `volume=${GAIN}dB`, '-f', 's16le', pcm])
   return pcm
 }
 
