@@ -3,7 +3,7 @@
 //   유형을 세어 3번째 답에서 가장 많이 고른 유형으로 확정한다(동률이면 가장 최근에 고른 유형).
 // - 상대·자리: 시작 질문으로 고르거나(건너뛰기 가능), 안 고르면 다듬는 단계(full) 응답의 판단 필드로 정한다.
 //   정해지기 전에는 매 턴 판단을 묻고(2턴 안에, 못 하면 4턴 안에), 정해진 뒤에는 2턴마다 다시 묻는다.
-//   AI는 근거가 분명할 때(sure)만 채택한다. 착용자가 고른 값은 AI가 2번 연속 분명히 다르다고 볼 때만 바꾼다.
+//   AI는 근거가 분명할 때(sure), 또는 모르는 칸에 같은 짐작이 두 번 연속일 때 채택한다. 착용자가 고른 값은 AI가 2번 연속 분명히 다르다고 볼 때만 바꾼다.
 // - 메모: 상대 요청·마감·약속 같은 핵심. 7턴 창에서 밀려나도 잊지 않게 서버에 따로 보낸다.
 
 export type Partner = 'boss' | 'peer' | 'junior' | 'client'
@@ -46,6 +46,8 @@ interface Slot<T> {
   by: 'user' | 'ai' | null
   /** 정해진 뒤 AI가 분명히 다르게 본 연속 횟수 */
   doubt: number
+  /** 아직 모를 때 AI의 직전 짐작(sure 아님). 같은 짐작이 연속 2번이면 채택한다 */
+  guess?: T
 }
 
 /** turn번째 상대 말에서 판단을 물을지: 정해지기 전에는 매 턴, 정해진 뒤에는 짝수 턴(2턴마다) */
@@ -88,7 +90,17 @@ export function readJudgment(obj: Record<string, unknown>): WorkJudgment | undef
 }
 
 function applyJudgment<T>(slot: Slot<T>, value: T | 'unknown' | undefined, sure: boolean | undefined): void {
-  if (value === undefined || value === 'unknown' || !sure) return
+  if (value === undefined || value === 'unknown') {
+    slot.guess = undefined
+    return
+  }
+  if (!sure) {
+    // 모르는 칸: 확신은 없어도 같은 짐작이 두 번 연속이면 채택(4턴 안에 정하려고). 정해진 칸은 짐작으로 바꾸지 않는다
+    const repeat = slot.value === null && slot.guess === value
+    slot.guess = value
+    if (!repeat) return
+  }
+  slot.guess = undefined
   if (slot.value === value) {
     slot.doubt = 0
     return
