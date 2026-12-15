@@ -1,12 +1,15 @@
 // 이 맥에 저장한 대화를 문장 순서대로, 그때 안경에 뜬 것과 함께 보여 주고, 심판에게 채점시키고, 지적을 사람이 확인한다.
 import type { Criterion } from '../scripts/evaluation/judge'
-import { type CapturedAnswer, type CapturedTurn } from '../src/capture/format'
+import type { CapturedAnswer, CapturedTurn } from '../src/capture/format'
 import { SPEAKER_LABEL } from '../src/hud/speaker'
 import { MODE_LABEL, PROMPT_PROFILE } from '../src/services/nuanceEngine'
 import { failedCriteria, lastShownAnswer, unjudgedTurns, type StoredConversation, type StoredTurn } from './conversation'
+import { element } from './dom'
 import { createSampleSource } from './sampleSource'
 import { savedConversations } from './source'
 import { findings, repliesOf, summarize, usedReplies, type Finding } from './summary'
+import type { MetricName } from './trends'
+import { trendsPage } from './trendsPage'
 
 const JUDGE_CONCURRENCY = 4
 const BY_LABEL = { reply: '추천 일치', llm: 'AI 판단', level: '음량', conflict: '음량과 AI가 엇갈림', default: '정보 없음' }
@@ -26,8 +29,9 @@ const list = document.querySelector<HTMLElement>('#conversations')!
 const main = document.querySelector<HTMLElement>('#conversation')!
 
 let conversations: StoredConversation[] = []
-/** 보고 있는 대화의 id, 또는 지적 확인 목록 */
-let view: string | 'findings' = ''
+/** 보고 있는 대화의 id, 또는 모든 대화를 모은 화면 */
+let view: string | 'trends' | 'findings' = 'trends'
+let metric: MetricName = 'score'
 let judging: { id: string; done: number; total: number } | null = null
 
 async function load() {
@@ -49,10 +53,19 @@ function show() {
     main.replaceChildren(element('p', 'dim', '아직 기록이 없어요. 폰 화면에서 "이 대화를 평가용으로 기록"을 켜고 대화를 시작해 주세요.'), ...(isSample ? [] : [sampleLink]))
     return
   }
-  const selected = conversations.find(({ id }) => id === view) ?? conversations[0]
-  if (view !== 'findings') view = selected.id
-  list.replaceChildren(findingsLink(), ...conversations.map(conversationLink))
-  main.replaceChildren(...(view === 'findings' ? findingsPage() : [heading(selected), scoreBoard(selected), numbers(selected), timeline(selected.turns)]))
+  const selected = conversations.find(({ id }) => id === view)
+  if (!selected && view !== 'findings') view = 'trends'
+  list.replaceChildren(link('trends', '모드별 흐름', '주별 변화'), findingsLink(), ...conversations.map(conversationLink))
+  main.replaceChildren(...(selected ? conversationPage(selected) : view === 'findings' ? findingsPage() : trendsPage(conversations, metric, selectMetric)))
+}
+
+function selectMetric(selected: MetricName) {
+  metric = selected
+  show()
+}
+
+function conversationPage(conversation: StoredConversation): HTMLElement[] {
+  return [heading(conversation), scoreBoard(conversation), numbers(conversation), timeline(conversation.turns)]
 }
 
 function findingsLink() {
@@ -62,7 +75,7 @@ function findingsLink() {
 
 function conversationLink(conversation: StoredConversation) {
   const button = link(conversation.id, title(conversation), `${when(conversation)} · ${conversation.turns.length}문장`)
-  const { score } = summarize(conversation)
+  const { score } = summarize([conversation])
   const badge = element('span', score === null ? 'score none' : 'score', score === null ? unscoredLabel(conversation) : String(score))
   badge.title = '눈치 점수'
   button.append(badge)
@@ -95,7 +108,7 @@ function heading(conversation: StoredConversation) {
 }
 
 function scoreBoard(conversation: StoredConversation) {
-  const { judged, passed, score } = summarize(conversation)
+  const { judged, passed, score } = summarize([conversation])
   const waiting = unjudgedTurns(conversation).length
   const canJudge = PROMPT_PROFILE[conversation.mode] !== null
   const value = element('p', score === null ? 'hero none' : 'hero', score === null ? unscoredLabel(conversation) : String(score))
@@ -152,7 +165,7 @@ async function judgeAll(conversation: StoredConversation) {
 }
 
 function numbers(conversation: StoredConversation) {
-  const summary = summarize(conversation)
+  const summary = summarize([conversation])
   return numberList([
     ['들은 문장', String(summary.heard)],
     ['첫 답까지(중앙값)', summary.medianFirstShownMs === null ? '-' : seconds(summary.medianFirstShownMs)],
@@ -274,14 +287,6 @@ function clock(ms: number): string {
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}초`
-}
-
-/** 대화 글자는 항상 textContent로만 넣는다 */
-function element<Name extends keyof HTMLElementTagNameMap>(name: Name, className = '', text = ''): HTMLElementTagNameMap[Name] {
-  const created = document.createElement(name)
-  created.className = className
-  created.textContent = text
-  return created
 }
 
 document.querySelector<HTMLElement>('#sample-note')!.hidden = !isSample

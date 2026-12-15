@@ -12,7 +12,9 @@ export interface Summary {
   shown: number
   /** 그중 추천을 실제로 말한 수 */
   used: number
-  /** AI를 불렀지만 룰이 대신 답한 문장 수 */
+  /** AI를 부른 문장 수 */
+  aiAsked: number
+  /** 그중 AI가 답하지 못해 룰이 대신 답한 문장 수 */
   aiFailed: number
   /** 첫 답이 뜰 때까지 걸린 시간의 중앙값 */
   medianFirstShownMs: number | null
@@ -31,7 +33,9 @@ export interface Finding {
   right: boolean | undefined
 }
 
-export function summarize({ turns }: StoredConversation): Summary {
+/** 대화 하나, 또는 여러 대화의 문장을 모두 모은 숫자 */
+export function summarize(conversations: StoredConversation[]): Summary {
+  const turns = conversations.flatMap(conversation => conversation.turns)
   const firstShown = turns.map(firstShownMs).filter(ms => ms !== null).sort((a, b) => a - b)
   const judged = turns.flatMap(turn => turn.judgment ?? [])
   const passed = judged.filter(judgment => !failedCriteria(judgment).length)
@@ -39,7 +43,8 @@ export function summarize({ turns }: StoredConversation): Summary {
     heard: turns.length,
     unsure: turns.filter(turn => turn.decision?.speaker === 'unsure').length,
     shown: firstShown.length,
-    used: usedReplies(turns).size,
+    used: conversations.reduce((sum, conversation) => sum + usedReplies(conversation.turns).size, 0),
+    aiAsked: turns.filter(turn => turn.answers.some(({ result }) => result.source === 'llm' || result.aiFailed)).length,
     aiFailed: turns.filter(turn => turn.answers.some(answer => answer.result.aiFailed)).length,
     medianFirstShownMs: firstShown.length ? firstShown[Math.ceil(firstShown.length / 2) - 1] : null,
     judged: judged.length,

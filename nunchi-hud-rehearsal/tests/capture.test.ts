@@ -285,8 +285,8 @@ describe('저장한 대화 읽기', () => {
       { ...base, decision: other, answers: [shown(500)], judgment: { ...judgment(0), verdicts: { meaning: true } } },
     ]
     const conversation: StoredConversation = { ...header, turns: turns.map((turn, index) => ({ ...turn, index, reviews: index === 0 ? { polite: false } : {} })) }
-    expect(summarize(conversation)).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiFailed: 1, medianFirstShownMs: 500, judged: 3, passed: 2, score: 67 })
-    expect(summarize({ ...conversation, turns: conversation.turns.map(turn => ({ ...turn, judgment: undefined })) })).toMatchObject({ judged: 0, score: null })
+    expect(summarize([conversation])).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiAsked: 4, aiFailed: 1, medianFirstShownMs: 500, judged: 3, passed: 2, score: 67 })
+    expect(summarize([{ ...conversation, turns: conversation.turns.map(turn => ({ ...turn, judgment: undefined })) }])).toMatchObject({ judged: 0, score: null })
     expect([...usedReplies(conversation.turns)]).toEqual([[0, 2]])
     expect(findings([conversation]).map(({ turn, criterion, right }) => [turn.index, criterion, right])).toEqual([[0, 'tone', undefined], [0, 'polite', false]])
   })
