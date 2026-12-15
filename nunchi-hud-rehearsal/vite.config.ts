@@ -52,7 +52,7 @@ export default defineConfig(({ mode, command }) => {
   }
   const target = enabled ? new URL(apiUrl) : null
   return {
-    plugins: [voiceModel(), conversationCaptures(fileURLToPath(new URL('../captures', import.meta.url)))],
+    plugins: [voiceModel(), conversationCaptures({ directory: fileURLToPath(new URL('../captures', import.meta.url)), environment: fileEnv, fetchImpl: fetch })],
     server: {
       // AI 프록시가 켜져 있으면 이 PC에서만 접속을 받는다. 같은 와이파이의 다른 기기가 /llm을 통해 키를 빌려 쓰지 못하게 한다.
       host: enabled ? 'localhost' : true,

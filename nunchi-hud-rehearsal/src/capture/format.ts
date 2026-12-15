@@ -1,4 +1,4 @@
-// 평가용 대화 기록의 모양. 앱(개발 서버)이 한 줄씩 보내고, 맥이 JSONL로 이어 쓰고, 다시 보기 화면이 읽는다.
+// 평가용 대화 기록의 모양. 폰이 문장마다 보내고 맥이 JSONL로 이어 쓴다. 읽는 쪽은 replay/conversation.ts다.
 import type { SpeakerDecision } from '../hud/speaker'
 import type { Mode, NuanceResult } from '../services/nuanceEngine'
 
@@ -38,18 +38,4 @@ export type CaptureRecord =
   | { type: 'start'; header: CaptureHeader }
   | { type: 'turn'; index: number; turn: CapturedTurn }
 
-export interface CapturedConversation extends CaptureHeader {
-  turns: CapturedTurn[]
-}
-
 export const CAPTURE_PATH = '/__captures'
-
-/** 같은 문장은 답이 도착할 때마다 다시 적히므로 마지막 줄이 이긴다 */
-export function parseCapture(jsonl: string): CapturedConversation {
-  const records = jsonl.split('\n').filter(Boolean).map(line => JSON.parse(line) as CaptureRecord)
-  const start = records.find(record => record.type === 'start')
-  if (!start) throw new Error('기록의 첫 줄(start)이 없어요')
-  const turns: CapturedTurn[] = []
-  for (const record of records) if (record.type === 'turn') turns[record.index] = record.turn
-  return { ...start.header, turns: turns.filter(Boolean) }
-}

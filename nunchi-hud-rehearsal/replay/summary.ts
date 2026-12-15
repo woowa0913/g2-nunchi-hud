@@ -1,7 +1,9 @@
-// 기록한 대화를 심판 없이 셀 수 있는 숫자로 줄인다.
-import type { CapturedConversation, CapturedTurn } from '../src/capture/format'
+// 기록한 대화를 셀 수 있는 숫자와 확인할 지적 목록으로 줄인다.
+import type { Criterion } from '../scripts/evaluation/judge'
+import type { CapturedTurn } from '../src/capture/format'
 import { suggestionOf } from '../src/hud/conversation'
 import type { NuanceResult } from '../src/services/nuanceEngine'
+import { failedCriteria, type StoredConversation, type StoredTurn } from './conversation'
 
 export interface Summary {
   heard: number
@@ -14,9 +16,20 @@ export interface Summary {
   aiFailed: number
   /** 첫 답이 뜰 때까지 걸린 시간의 중앙값 */
   medianFirstShownMs: number | null
+  judged: number
+  /** 눈치 점수: 심판이 하나도 지적하지 않은 문장 수 */
+  passed: number
 }
 
-export function summarize({ turns }: CapturedConversation): Summary {
+/** 심판의 지적 하나. right는 사람이 확인하기 전이면 undefined */
+export interface Finding {
+  conversation: StoredConversation
+  turn: StoredTurn
+  criterion: Criterion
+  right: boolean | undefined
+}
+
+export function summarize({ turns }: StoredConversation): Summary {
   const firstShown = turns.map(firstShownMs).filter(ms => ms !== null).sort((a, b) => a - b)
   return {
     heard: turns.length,
@@ -25,7 +38,14 @@ export function summarize({ turns }: CapturedConversation): Summary {
     used: usedReplies(turns).size,
     aiFailed: turns.filter(turn => turn.answers.some(answer => answer.result.aiFailed)).length,
     medianFirstShownMs: firstShown.length ? firstShown[Math.ceil(firstShown.length / 2) - 1] : null,
+    judged: turns.filter(turn => turn.judgment).length,
+    passed: turns.filter(turn => turn.judgment && !failedCriteria(turn.judgment).length).length,
   }
+}
+
+export function findings(conversations: StoredConversation[]): Finding[] {
+  return conversations.flatMap(conversation => conversation.turns.flatMap(turn =>
+    turn.judgment ? failedCriteria(turn.judgment).map(criterion => ({ conversation, turn, criterion, right: turn.reviews[criterion] })) : []))
 }
 
 /** 추천이 떴던 문장 번호 → 착용자가 말한 추천 번호. 내 말은 바로 앞에 떠 있던 추천과 짝짓는다 */

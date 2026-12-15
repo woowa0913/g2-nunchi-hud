@@ -4,9 +4,11 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { summarize, usedReplies } from '../replay/summary'
+import { lastShownAnswer, parseConversation, unjudgedTurns, type StoredConversation, type StoredRecord, type StoredTurn } from '../replay/conversation'
+import { findings, summarize, usedReplies } from '../replay/summary'
 import { captureMiddleware, isThisComputer } from '../scripts/captureServer'
-import { CAPTURE_PATH, parseCapture, type CaptureHeader, type CaptureRecord, type CapturedConversation } from '../src/capture/format'
+import { livePrompt } from '../scripts/evaluation/liveJudge'
+import { CAPTURE_PATH, type CaptureHeader, type CaptureRecord } from '../src/capture/format'
 import { createLiveCapture } from '../src/capture/liveCapture'
 import { createRecorder } from '../src/capture/recorder'
 import { createController, type ControllerDeps } from '../src/hud/controller'
@@ -26,7 +28,7 @@ function recordedController(decode: ControllerDeps['decode']) {
     controller, recorder,
     wait: (ms: number) => { clock += ms },
     say(text: string) { recorder.heard(text); return controller.submit(text) },
-    async saved() { await afterFlush(); return parseCapture(records.map(record => JSON.stringify(record)).join('\n')) },
+    async saved() { await afterFlush(); return parseConversation(records.map(record => JSON.stringify(record)).join('\n')) },
   }
 }
 
@@ -127,9 +129,18 @@ describe('맥 저장소', () => {
   let directory: string
   let server: ReturnType<typeof createServer>
   let host: string
+  let environment: Record<string, string>
+  let judgeSaw: string[]
+  let judgeAnswer: () => Promise<Record<string, unknown>>
   beforeEach(async () => {
     directory = join(mkdtempSync(join(tmpdir(), 'capture-')), 'captures')
-    const middleware = captureMiddleware(directory)
+    environment = { JUDGE_API_FORMAT: 'openai', JUDGE_API_URL: 'https://judge.example/v1', JUDGE_API_KEY: 'synthetic-key', JUDGE_MODEL: 'synthetic' }
+    judgeSaw = []
+    judgeAnswer = async () => ({})
+    const middleware = captureMiddleware({ directory, environment, fetchImpl: async (_url, init) => {
+      judgeSaw.push(String(init?.body))
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(await judgeAnswer()) } }] }))
+    } })
     server = createServer((req, res) => middleware(req, res, () => { res.writeHead(418); res.end() }))
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     host = `127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -151,12 +162,15 @@ describe('맥 저장소', () => {
     })
   const path = `${CAPTURE_PATH}/${header.id}`
   const turn = { heardMs: 0, text: '가나다', dbfs: null, gapMs: null, decision: null, answers: [] }
+  const answered = { ...turn, answers: [{ step: 'final', arrivedMs: 5, shownMs: 5, result: answer() }] }
+  const stored = async () => JSON.parse((await call('GET', CAPTURE_PATH)).text) as StoredConversation[]
+  const PASS = { meaning: true, restraint: true, follows: true, grounded: true, tone: true, polite: true, reason: '' }
 
   it('이어 쓰고, 같은 문장은 마지막 것으로 읽고, 지운다', async () => {
     expect((await call('POST', path, { type: 'start', header })).status).toBe(200)
     await call('POST', path, { type: 'turn', index: 0, turn })
     await call('POST', path, { type: 'turn', index: 0, turn: { ...turn, dbfs: -40 } })
-    expect(JSON.parse((await call('GET', CAPTURE_PATH)).text)).toEqual([{ ...header, turns: [{ ...turn, dbfs: -40 }] }])
+    expect(await stored()).toEqual([{ ...header, turns: [{ ...turn, dbfs: -40, index: 0, reviews: {} }] }])
     expect(statSync(join(directory, `${header.id}.jsonl`)).mode & 0o777).toBe(0o600)
     expect((await call('DELETE', path)).status).toBe(200)
     expect(readdirSync(directory)).toEqual([])
@@ -178,6 +192,43 @@ describe('맥 저장소', () => {
     expect([from('192.0.2.10'), from('::ffff:192.0.2.10'), from('127.0.0.1', '192.0.2.1:5173')]).toEqual([false, false, false])
   })
 
+  it('한 문장을 채점해 저장하고, 지적한 항목만 사람의 확인을 받는다', async () => {
+    await call('POST', path, { type: 'start', header })
+    await call('POST', path, { type: 'turn', index: 0, turn: answered })
+    judgeAnswer = async () => ({ ...PASS, tone: false, reason: '이유' })
+    expect((await call('POST', `${path}/judgments`, { index: 0 })).status).toBe(200)
+    expect(judgeSaw).toHaveLength(1)
+    expect((await stored())[0].turns[0]).toMatchObject({ judgment: { answer: 0, model: 'synthetic', verdicts: { tone: false, polite: true }, reason: '이유' }, reviews: {} })
+    expect((await call('POST', `${path}/reviews`, { index: 0, criterion: 'polite', right: true })).status).toBe(400)
+    await call('POST', `${path}/reviews`, { index: 0, criterion: 'tone', right: true })
+    expect((await call('POST', `${path}/reviews`, { index: 0, criterion: 'tone', right: false })).status).toBe(200)
+    expect((await stored())[0].turns[0].reviews).toEqual({ tone: false })
+  })
+
+  it('채점하는 동안 지운 대화를 되살리지 않는다', async () => {
+    await call('POST', path, { type: 'start', header })
+    await call('POST', path, { type: 'turn', index: 0, turn: answered })
+    judgeAnswer = async () => { await call('DELETE', path); return PASS }
+    expect((await call('POST', `${path}/judgments`, { index: 0 })).status).toBe(404)
+    expect(readdirSync(directory)).toEqual([])
+  })
+
+  it('심판 설정이 빠지면 무엇이 없는지 알리고, 키는 내보내지 않는다', async () => {
+    const { text } = await call('GET', `${CAPTURE_PATH}/judge`)
+    expect(JSON.parse(text)).toEqual({ host: 'judge.example', model: 'synthetic' })
+    environment.JUDGE_API_KEY = ''
+    expect(await call('GET', `${CAPTURE_PATH}/judge`)).toEqual({ status: 500, text: '.env에 JUDGE_API_KEY가 없어요' })
+  })
+
+  it('다른 사이트와 다른 기기는 채점을 시작할 수 없다', async () => {
+    await call('POST', path, { type: 'start', header })
+    await call('POST', path, { type: 'turn', index: 0, turn: answered })
+    for (const headers of [{ origin: 'http://example.test' }, { host: '192.0.2.1:5173', origin: 'http://192.0.2.1:5173' }]) {
+      expect((await call('POST', `${path}/judgments`, { index: 0 }, headers)).status).toBe(403)
+    }
+    expect(judgeSaw).toEqual([])
+  })
+
   it('이름·형식이 다르거나 너무 큰 기록은 받지 않는다', async () => {
     expect((await call('POST', `${CAPTURE_PATH}/escape`, { type: 'start', header: { ...header, id: 'escape' } })).status).toBe(400)
     expect((await call('POST', path, '{')).status).toBe(400)
@@ -187,19 +238,55 @@ describe('맥 저장소', () => {
   })
 })
 
-describe('다시 보기 숫자', () => {
-  it('뜬 추천·말한 추천·AI 실패·애매한 화자를 세고 첫 답 시간의 중앙값을 낸다', () => {
-    const base = { heardMs: 0, text: '가', dbfs: null, gapMs: null }
-    const shown = (shownMs: number | null, over: Partial<NuanceResult> = {}) => ({ step: 'final' as const, arrivedMs: 0, shownMs, result: answer(over) })
-    const other = { speaker: 'other' as const, by: 'llm' as const }
-    const conversation: CapturedConversation = { ...header, turns: [
-      { ...base, decision: other, answers: [{ ...shown(300), step: 'early' }, shown(900)] },
+describe('저장한 대화 읽기', () => {
+  const base = { heardMs: 0, text: '가', dbfs: null, gapMs: null }
+  const other = { speaker: 'other' as const, by: 'llm' as const }
+  const shown = (shownMs: number | null, over: Partial<NuanceResult> = {}) => ({ step: 'final' as const, arrivedMs: 0, shownMs, result: answer(over) })
+  const read = (...records: StoredRecord[]) => parseConversation([{ type: 'start', header }, ...records].map(record => JSON.stringify(record)).join('\n'))
+  const judgment = (answered: number) => ({ answer: answered, model: 'synthetic', verdicts: { meaning: true, tone: false, polite: false }, reason: '이유' })
+
+  it('마지막으로 뜬 답이 바뀌면 앞 답의 채점과 확인은 버리고 다시 채점할 문장으로 돌린다', () => {
+    const records: StoredRecord[] = [
+      { type: 'turn', index: 0, turn: { ...base, decision: other, answers: [shown(300)] } },
+      { type: 'judgment', index: 0, judgment: judgment(0) },
+      { type: 'review', index: 0, review: { criterion: 'tone', right: true } },
+    ]
+    expect(read(...records).turns[0]).toMatchObject({ judgment: judgment(0), reviews: { tone: true } })
+    expect(unjudgedTurns(read(...records))).toEqual([])
+    const changed: StoredRecord = { type: 'turn', index: 0, turn: { ...base, decision: other, answers: [shown(300), shown(900)] } }
+    const late = read(...records, changed)
+    expect(late.turns[0]).toMatchObject({ judgment: undefined, reviews: {} })
+    expect(unjudgedTurns(late)).toHaveLength(1)
+    expect(read(...records, changed, { type: 'judgment', index: 0, judgment: judgment(1) }).turns[0]).toEqual(expect.objectContaining({ judgment: judgment(1), reviews: {} }))
+  })
+
+  it('안경에 뜨지 않은 답은 채점하지 않는다', () => {
+    expect(lastShownAnswer({ ...base, decision: other, answers: [shown(300), shown(null)] })).toBe(0)
+    expect(unjudgedTurns(read({ type: 'turn', index: 0, turn: { ...base, decision: null, answers: [shown(null)] } }))).toEqual([])
+  })
+
+  it('심판에게 정답 없이, 앞 대화의 화자와 뜬 답만 보낸다', () => {
+    const conversation = read(
+      { type: 'turn', index: 0, turn: { ...base, text: '앞말', decision: { speaker: 'me', by: 'level' }, answers: [] } },
+      { type: 'turn', index: 1, turn: { ...base, text: '지금 말', decision: other, answers: [shown(300, { intent: '뜬 해석' }), shown(null, { intent: '안 뜬 해석' })] } },
+      { type: 'turn', index: 2, turn: { ...base, text: '뒷말', decision: other, answers: [] } },
+    )
+    const prompt = livePrompt(conversation, conversation.turns[1], 0, ['meaning', 'tone'])
+    for (const present of ['"나: 앞말"', '지금 말', '뜬 해석', '정중한 업무 말투']) expect(prompt).toContain(present)
+    for (const absent of ['정답', '안 뜬 해석', '뒷말']) expect(prompt).not.toContain(absent)
+  })
+
+  it('뜬 추천·말한 추천·AI 실패·애매한 화자·지적을 세고 첫 답 시간의 중앙값을 낸다', () => {
+    const turns: Omit<StoredTurn, 'index' | 'reviews'>[] = [
+      { ...base, decision: other, answers: [{ ...shown(300), step: 'early' }, shown(900)], judgment: judgment(1) },
       { ...base, decision: { speaker: 'unsure', by: 'conflict' }, answers: [shown(null)] },
       { ...base, decision: { speaker: 'me', by: 'reply', replyIndex: 2 }, answers: [] },
-      { ...base, decision: other, answers: [shown(1200, { aiFailed: true, source: 'rule' })] },
-      { ...base, decision: other, answers: [shown(500)] },
-    ] }
-    expect(summarize(conversation)).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiFailed: 1, medianFirstShownMs: 500 })
+      { ...base, decision: other, answers: [shown(1200, { aiFailed: true, source: 'rule' })], judgment: { ...judgment(0), verdicts: { meaning: true } } },
+      { ...base, decision: other, answers: [shown(500)], judgment: { ...judgment(0), verdicts: { meaning: true } } },
+    ]
+    const conversation: StoredConversation = { ...header, turns: turns.map((turn, index) => ({ ...turn, index, reviews: index === 0 ? { polite: false } : {} })) }
+    expect(summarize(conversation)).toEqual({ heard: 5, unsure: 1, shown: 3, used: 1, aiFailed: 1, medianFirstShownMs: 500, judged: 3, passed: 2 })
     expect([...usedReplies(conversation.turns)]).toEqual([[0, 2]])
+    expect(findings([conversation]).map(({ turn, criterion, right }) => [turn.index, criterion, right])).toEqual([[0, 'tone', undefined], [0, 'polite', false]])
   })
 })
