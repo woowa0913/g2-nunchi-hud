@@ -15,6 +15,7 @@
     "e2e": "tsx scripts/e2e-verify.ts",
     "e2e:g2sim": "tsx scripts/g2sim/e2e.ts",
     "corpus": "tsx scripts/text-corpus.ts",
+    "couple:eval": "tsx scripts/couple-eval.ts",
     "llm:check": "tsx scripts/llm-check.ts",
     "model": "node scripts/fetch-model.mjs"
   },

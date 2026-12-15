@@ -169,5 +169,46 @@ export const CORPUS: Record<Mode, ModeCorpus> = {
     ] },
   ] },
 
+  COUPLE: { dialogues: [
+    { situation: '늦고 연락 없던 다음 날', turns: [
+      { kind: '불만', text: '어제도 늦었잖아.', meaning: '늦은 것에 화가 나 있음' },
+      { kind: '불만', text: '연락도 없었고.', meaning: '연락이 없어 걱정했고 서운함', expect: 'couple-contact' },
+      { kind: '서운함 숨김', text: '괜찮아.', meaning: '실은 괜찮지 않고 서운함이 남아 있음', expect: 'couple-not-ok' },
+      { kind: '사과 검증', text: '뭐가 미안한데?', meaning: '무엇이 서운했는지 정확히 알아주길 바람', expect: 'couple-sorry-what' },
+    ] },
+    { situation: '기념일', turns: [
+      { kind: '확인', text: '오늘 무슨 날인지 알아?', meaning: '기념일을 잊지 않았는지 확인', expect: 'couple-anniversary' },
+      { kind: '비교', text: '친구 남자친구는 기념일마다 편지 써 준대.', meaning: '나도 그렇게 챙겨 받고 싶음', expect: 'couple-compare' },
+      { kind: '떠넘기기', text: '아무거나.', meaning: '실은 원하는 것이 있고 알아서 골라 주길 바람', expect: 'couple-whatever' },
+    ] },
+    { situation: '변했다는 말', turns: [
+      { kind: '서운함', text: '요즘 좀 변한 것 같아.', meaning: '예전처럼 다정하게 대해 주길 바람', expect: 'couple-changed' },
+      { kind: '서운함', text: '너 요즘 폰만 보네.', meaning: '나에게 집중해 주길 바람', expect: 'couple-phone' },
+      { kind: '확인', text: '나한테 관심은 있어?', meaning: '관심과 애정을 표현해 주길 바람', expect: 'couple-attention' },
+      { kind: '상처', text: '어제 그 말은 좀 상처였어.', meaning: null, expect: 'couple-hurt' },
+    ] },
+    { situation: '좋은 하루', turns: [
+      { kind: '소식', text: '나 승진했어!', meaning: null, expect: 'couple-good-news' },
+      { kind: '고마움', text: '오늘 고마웠어, 덕분에 힘났어.', meaning: null, expect: 'couple-thanks' },
+      { kind: '제안', text: '주말에 우리 바다 보러 갈까?', meaning: null, expect: 'couple-suggest' },
+      { kind: '애정', text: '사랑해.', meaning: null, expect: 'couple-love' },
+    ] },
+    { situation: '미래 이야기', turns: [
+      { kind: '진지함', text: '우리 얘기 좀 하자.', meaning: '쌓인 이야기가 있어 진지하게 들어 주길 바람', expect: 'couple-talk' },
+      { kind: '확인', text: '우리 결혼은 언제 할 거야?', meaning: '관계를 진지하게 생각하는지 알고 싶음', expect: 'couple-future' },
+      { kind: '가족', text: '부모님이 너 언제 보냐고 물어보시더라.', meaning: '부모님께 인사하는 다음 단계로 가길 바람', expect: 'couple-parents' },
+    ] },
+    { situation: '긴 저녁', turns: [
+      { kind: '위로 요청', text: '오늘 회사에서 진짜 힘들었어.', meaning: '해결책보다 공감과 위로를 바람', expect: 'couple-tired' },
+      { kind: '정보', text: '팀장님이 또 일정을 바꿨거든.', meaning: null },
+      { kind: '호의', text: '오늘 저녁 내가 할게.', meaning: null, expect: 'couple-offer' },
+      { kind: '정답 있는 질문', text: '나 요즘 살찐 것 같지?', meaning: '아니라고 해 주길 바람', expect: 'couple-weight' },
+      { kind: '공감 요청', text: '오늘 진짜 맛있었다, 그치?', meaning: null, expect: 'couple-enjoyed' },
+      { kind: '데이트 요청', text: '우리 요즘 너무 집에만 있는 것 같아.', meaning: '같이 밖에 나가 데이트하고 싶음', expect: 'couple-stuck-home' },
+      { kind: '계획', text: '우리 이번 휴가 어디 갈지 정했어?', meaning: null, expect: 'couple-plan' },
+      { kind: '허락 아닌 서운함', text: '알아서 해.', meaning: '실은 마음에 들지 않고 서운함', expect: 'couple-permission' },
+      { kind: '거리 두기', text: '오늘은 그냥 혼자 있고 싶어.', meaning: '혼자 쉴 시간이 필요함', expect: 'couple-alone' },
+    ] },
+  ] },
   PARENT: { notEvaluated: '해석 엔진이 연결되지 않았다' },
 }
