@@ -4,14 +4,15 @@
 
 ▶ [1분 광고 v5 보기](https://youtu.be/4iOoPAiREns)
 
-## 소개 영상
+## 모드별 영상 (각 20초)
 
-[![소개 영상 대표 장면: 연인 모드 안경 화면에 '칭찬을 기다리는 중'과 추천 답 3개가 뜬 모습](docs/media/nunchi-coach-ad_v3-thumb.jpg)](docs/media/nunchi-coach-ads_v3-v4.mp4)
+| 연애 모드 | 육아 모드 | 회사 모드 |
+|---|---|---|
+| [![연애 모드: 안경 화면에 '칭찬을 기다리는 중'과 추천 답 3개](docs/media/nunchi-coach-ad_v4_love-thumb.jpg)](https://youtu.be/cdd9HGy-kx0) | [![육아 모드: 아이 말에 공감하는 추천 답 3개](docs/media/nunchi-coach-ad_v4_parent-thumb.jpg)](https://youtu.be/3x4Oz3vsRNk) | [![회사 모드: 팀장 요청에 답 3개와 이유](docs/media/nunchi-coach-ad_v4_work-thumb.jpg)](https://youtu.be/aKyBPY4of0E) |
+| ▶ [YouTube에서 보기](https://youtu.be/cdd9HGy-kx0) | ▶ [YouTube에서 보기](https://youtu.be/3x4Oz3vsRNk) | ▶ [YouTube에서 보기](https://youtu.be/aKyBPY4of0E) |
 
-▶ [소개 영상 보기(mp4, 약 1분 45초)](docs/media/nunchi-coach-ads_v3-v4.mp4) — 광고 v3(45초) + 모드별 v4(연애·육아·회사 각 20초)
-
-- 등장인물은 AI로 생성한 가상 인물입니다.
-- v3 3막 여자 착용 장면의 안경 문구는 개발 중인 목표 문구입니다.
+- 등장인물은 AI로 생성한 가상 인물입니다. 육아·회사 모드의 안경 화면 대화는 앱의 실제 대화 예시이고, 요약 숫자는 예시입니다.
+- 이전 영상 파일: [광고 v3 + 모드별 v4(mp4, 약 1분 45초)](docs/media/nunchi-coach-ads_v3-v4.mp4) — v3 3막 안경 문구는 개발 중인 목표 문구입니다.
 
 ## 공통 메뉴에서 모드별 작업 시작하기
 
