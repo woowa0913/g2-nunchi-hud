@@ -3,16 +3,11 @@ import {createGlassesPage} from '../src/glasses/render'
 import {parseLlmJson} from '../src/services/nuanceEngine'
 import {suggestionOf} from '../src/hud/conversation'
 import {waitForEvenAppBridge} from '@evenrealities/even_hub_sdk'
+import {replayView} from './replayView'
 const $=q=>document.querySelector(q), lens=$('canvas'),audio=$('audio')
 const remote=location.search.includes('lens')
 const names=['상사 · 회의','상사 · 보고','연애 · 약속','연애 · 위로','육아 · 양치','육아 · 신발']
-function view(s,time){
- const rows=s.turns.filter(t=>t.start<=time)
- const turns=rows.slice(-2).map(t=>({who:t.who,text:t.words.filter(w=>w[0]<=time).map(w=>w[1]).join(' ')}))
- const cue=s.turns.filter(t=>(t.result||t.cue)&&time>=t.end+.18).at(-1)
- const suggestion=cue?.cue??(cue?suggestionOf(parseLlmJson(JSON.stringify(cue.result),s.mode,0)):undefined)
- return {top:'',mid:'',bottom:'',best:-1,heard:'',conversation:{mode:s.mode,title:names[s.i-1],turns,align:'split',suggestion,page:0,status:'다시보기'}}
-}
+const view=(s,time)=>replayView(s,time,names[s.i-1])
 const {scenes,live}=await (await fetch('/info')).json()
 const replay=new URLSearchParams(location.search).has('replay')
 if(replay)$('#mode').textContent='다시보기'

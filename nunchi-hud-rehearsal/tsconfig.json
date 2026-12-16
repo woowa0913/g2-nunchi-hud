@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tests/corpus", "scripts/evaluation", "replay"]
+  "include": ["src", "tests/corpus", "scripts/evaluation", "replay", "showcase/replayView.ts"]
 }

@@ -8,7 +8,8 @@ import {compact} from './audio'
 import {token,route,generate} from '../parenting/coach'
 import {readInput,buildFastPrompt} from '../../server/lib/nunchi.js'
 
-const host='127.0.0.1:5198'
+const port=Number(process.env.DEMO_PORT)||5198
+const host='127.0.0.1:'+port
 let live=true
 try{configureRelay()}catch{live=false}
 const file=(name:string)=>readFileSync(new URL(name,import.meta.url))
@@ -88,4 +89,4 @@ const server=createServer(async(req,res)=>{
   }catch{if(!res.destroyed)fail(502)}
 })
 if(live)attachScribe(server,host,undefined,compact)
-server.listen(5198,'127.0.0.1',()=>console.log('http://'+host,live?'LIVE + REPLAY':'REPLAY only'))
+server.listen(port,'127.0.0.1',()=>console.log('http://'+host,live?'LIVE + REPLAY':'REPLAY only'))
